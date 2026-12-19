@@ -1,0 +1,2542 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Obsidian 스타일 그래프 뷰</title>
+    <!-- 폰트 로드 (Pretendard, Noto Serif KR) -->
+    <link rel="stylesheet" as="style" crossorigin
+        href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@300;400;500;600;700;900&display=swap"
+        rel="stylesheet">
+    <!-- D3.js 라이브러리 로드 -->
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <style>
+        @font-face {
+            font-family: 'Hamchorom';
+            src: url('https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2104@1.0/HANBatang.woff') format('woff');
+            font-weight: normal;
+            font-display: swap;
+        }
+
+        :root {
+            --bg-color: #1e1e1e;
+            --node-color: #5c85ff;
+            --node-hover: #80a0ff;
+            --link-color: #aaaaaa;
+            --text-color: #dc6a6a;
+            --panel-bg: rgba(30, 30, 30, 0.85);
+            --border-color: #444;
+            --editor-bg: #121212;
+            --editor-header: #1a1a1a;
+            --editor-toolbar: #161616;
+            --editor-text: #ddd;
+            --btn-bg: #2a2a2a;
+            --btn-text: #ccc;
+            --node-text: #ffffff;
+            --badge-bg: rgba(0, 0, 0, 0.3);
+            --node-border: var(--bg-color);
+            --neutral-node: #777777;
+            --selected-stroke: #00c8ff;
+            --selected-glow: rgba(0, 200, 255, 0.6);
+        }
+
+        body.light-mode {
+            --bg-color: #ffffff;
+            --node-color: #4a6ee0;
+            --node-hover: #3355cc;
+            --link-color: #272727;
+            --text-color: #2e2e2e;
+            --panel-bg: rgba(255, 255, 255, 0.9);
+            --border-color: #ddd;
+            --editor-bg: #f9f9f9;
+            --editor-header: #f0f0f0;
+            --editor-toolbar: #e8e8e8;
+            --editor-text: #333;
+            --btn-bg: #e0e0e0;
+            --btn-text: #444;
+            --node-text: #ffffff;
+            --badge-bg: rgba(255, 255, 255, 0.3);
+            --node-border: #6a6a6a;
+            --neutral-node: #999999;
+            --selected-stroke: #0055ff;
+            --selected-glow: rgba(0, 85, 255, 0.4);
+        }
+
+        /* 레이아웃 */
+        .app-container {
+            display: flex;
+            width: 100vw;
+            height: 100vh;
+            background-color: var(--bg-color);
+            color: var(--editor-text);
+            overflow: hidden;
+        }
+
+        .outline-editor {
+            position: relative;
+            width: 320px;
+            min-width: 200px;
+            max-width: 800px;
+            background: var(--editor-bg);
+            border-right: 1px solid var(--border-color);
+            display: flex;
+            flex-direction: column;
+            z-index: 1001;
+        }
+
+        .resize-handle {
+            position: absolute;
+            top: 0;
+            right: -3px;
+            width: 6px;
+            height: 100%;
+            cursor: col-resize;
+            z-index: 1010;
+            transition: background-color 0.2s;
+        }
+
+        .resize-handle:hover,
+        .resize-handle.active {
+            background-color: var(--node-color);
+        }
+
+        .outline-header {
+            padding: 15px 20px;
+            background: var(--editor-header);
+            border-bottom: 1px solid var(--border-color);
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--editor-text);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .toolbar {
+            padding: 8px 15px;
+            background: var(--editor-toolbar);
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .toolbar-btn {
+            background: var(--btn-bg);
+            border: 1px solid var(--border-color);
+            color: var(--btn-text);
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-size: 11px;
+            cursor: pointer;
+            transition: all 0.2s;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .toolbar-btn:hover {
+            background: var(--border-color);
+            color: var(--editor-text);
+        }
+
+        .toolbar-btn.primary {
+            background: var(--node-color);
+            color: white;
+            border-color: transparent;
+        }
+
+        #editor {
+            flex: 1;
+            background: transparent;
+            border: none;
+            color: var(--editor-text);
+            padding: 20px;
+            font-family: 'Noto Serif KR', serif;
+            font-size: 14px;
+            line-height: 1.6;
+            resize: none;
+            outline: none;
+            white-space: pre;
+            tab-size: 2;
+        }
+
+        .graph-view {
+            flex: 1;
+            position: relative;
+            background-color: var(--bg-color);
+            overflow: hidden;
+        }
+
+        svg {
+            width: 100%;
+            height: 100%;
+            pointer-events: all;
+        }
+
+        .links line {
+            stroke: var(--link-color);
+            stroke-opacity: 0.8;
+        }
+
+        .node-group rect.main-rect {
+            fill: var(--node-color);
+            stroke: var(--node-border);
+            stroke-width: var(--node-border-width, 1.5px);
+            cursor: pointer;
+            rx: 6;
+            ry: 6;
+            transition: fill 0.2s, stroke 0.2s;
+        }
+
+        .node-group rect.badge-rect {
+            fill: var(--badge-bg);
+            pointer-events: none;
+            rx: 6;
+            ry: 6;
+        }
+
+        .node-group:hover rect.main-rect {
+            fill: var(--node-hover);
+        }
+
+        .graph-view:not(.use-unpinned-indicator) .node-group.pinned rect.main-rect {
+            stroke: #ff9d00;
+            stroke-width: 3px;
+        }
+
+        .node-group.selected rect.main-rect {
+            stroke: var(--selected-stroke) !important;
+            stroke-width: 3px !important;
+            filter: drop-shadow(0 0 5px var(--selected-glow));
+        }
+
+        .graph-view:not(.use-unpinned-indicator) .node-group.selected.pinned rect.main-rect {
+            stroke: #ff9d00 !important;
+            stroke-width: 3px !important;
+            outline: 2px solid var(--selected-stroke);
+            outline-offset: 2px;
+        }
+
+        .graph-view.use-unpinned-indicator .node-group.selected.pinned rect.main-rect {
+            stroke: var(--selected-stroke) !important;
+            stroke-width: 3px !important;
+            filter: drop-shadow(0 0 5px var(--selected-glow));
+        }
+
+        .unpinned-indicator {
+            fill: #ff9d00;
+            stroke: none;
+            pointer-events: none;
+        }
+
+        .graph-view.square-nodes .node-group rect.main-rect,
+        .graph-view.square-nodes .node-group rect.badge-rect {
+            rx: 0 !important;
+            ry: 0 !important;
+        }
+
+        .node-label {
+            fill: #000000;
+            stroke: #ffffff;
+            stroke-width: 3px;
+            paint-order: stroke fill;
+            stroke-linejoin: round;
+            font-size: 11px;
+            pointer-events: none;
+            text-anchor: middle;
+            dominant-baseline: central;
+            font-weight: 600;
+        }
+
+        .node-badge-text {
+            fill: #fff;
+            font-size: 13px;
+            font-weight: 900;
+            pointer-events: none;
+            text-anchor: middle;
+            dominant-baseline: central;
+            text-shadow: 0 1px 1px rgba(0, 0, 0, 0.5);
+        }
+
+        .sub-index {
+            font-size: 10px;
+            fill: #ffd700;
+            font-weight: 900;
+        }
+
+        .tooltip {
+            position: absolute;
+            padding: 8px 12px;
+            background: rgba(0, 0, 0, 0.8);
+            color: #fff;
+            border-radius: 6px;
+            font-size: 12px;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.2s;
+            z-index: 1000;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
+        }
+
+        .controls {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: var(--panel-bg);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 20px;
+            width: 250px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+            z-index: 1000;
+            max-height: 85vh;
+            overflow-y: auto;
+            transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.3s;
+            color: var(--text-color);
+        }
+
+        .controls.minimized {
+            transform: translateX(300px);
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .controls-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 10px;
+            margin-bottom: 15px;
+        }
+
+        .controls-header h3 {
+            margin: 0;
+            font-size: 16px;
+            color: var(--text-color);
+        }
+
+        .minimize-btn {
+            background: none;
+            border: none;
+            color: #777;
+            cursor: pointer;
+            font-size: 18px;
+            padding: 5px;
+            line-height: 1;
+            transition: color 0.2s;
+        }
+
+        .minimize-btn:hover {
+            color: var(--text-color);
+        }
+
+        .open-controls-btn {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: var(--panel-bg);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--border-color);
+            color: var(--text-color);
+            padding: 8px 15px;
+            border-radius: 8px;
+            font-size: 12px;
+            cursor: pointer;
+            z-index: 999;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+            display: none;
+        }
+
+        .open-controls-btn.visible {
+            display: block;
+            animation: fadeIn 0.3s;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: scale(0.9);
+            }
+
+            to {
+                opacity: 1;
+                transform: scale(1);
+            }
+        }
+
+        .control-group {
+            margin-bottom: 15px;
+        }
+
+        .control-group label {
+            display: block;
+            font-size: 12px;
+            margin-bottom: 8px;
+            color: #888;
+            text-transform: uppercase;
+        }
+
+        .control-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 10px;
+        }
+
+        .control-row span {
+            font-size: 13px;
+        }
+
+        .control-row input[type="range"] {
+            width: 100px;
+            accent-color: var(--node-color);
+        }
+
+        .val-display {
+            font-family: monospace;
+            font-size: 11px;
+            color: var(--node-color);
+            min-width: 30px;
+            text-align: right;
+        }
+
+        /* 세그먼트 버튼 스타일 */
+        .segment-control {
+            display: flex;
+            background: rgba(0, 0, 0, 0.1);
+            border-radius: 8px;
+            padding: 2px;
+            margin-top: 5px;
+            border: 1px solid rgba(255, 255, 255, 0.05);
+        }
+
+        body.light-mode .segment-control {
+            background: rgba(0, 0, 0, 0.05);
+            border-color: rgba(0, 0, 0, 0.05);
+        }
+
+        .segment-control.mini {
+            width: 100px;
+            margin-top: 0;
+        }
+
+        .segment-btn {
+            flex: 1;
+            border: none;
+            background: none;
+            color: #888;
+            font-size: 11px;
+            padding: 6px;
+            cursor: pointer;
+            border-radius: 6px;
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            font-weight: 600;
+            white-space: nowrap;
+        }
+
+        .segment-btn:hover:not(.active) {
+            color: var(--text-color);
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        body.light-mode .segment-btn:hover:not(.active) {
+            background: rgba(0, 0, 0, 0.03);
+        }
+
+        .segment-btn.active {
+            background: var(--node-color);
+            color: white;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+        }
+
+
+        .help-text {
+            font-size: 11px;
+            color: #888;
+            line-height: 1.5;
+            background: rgba(0, 0, 0, 0.05);
+            padding: 8px;
+            border-radius: 6px;
+        }
+
+        body:not(.light-mode) .help-text {
+            background: rgba(0, 0, 0, 0.2);
+        }
+
+        /* 포커스 모드 스타일 */
+        .focus-mode .node-group:not(.focused),
+        .focus-mode .links line:not(.focused),
+        .focus-mode .hulls path:not(.focused) {
+            opacity: 0 !important;
+            pointer-events: none;
+        }
+
+        /* 테마 선택 세그먼트 버튼 전용 스타일 */
+        .theme-segment-control {
+            position: relative;
+            display: flex;
+            background: rgba(0, 0, 0, 0.15);
+            border-radius: 8px;
+            padding: 2px;
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            overflow: hidden;
+            margin-top: 5px;
+        }
+
+        body.light-mode .theme-segment-control {
+            background: rgba(0, 0, 0, 0.05);
+            border-color: rgba(0, 0, 0, 0.05);
+        }
+
+        #theme-control .segment-btn {
+            position: relative;
+            z-index: 2;
+            flex: 1;
+            background: none !important;
+            border: none !important;
+            color: #888;
+            font-size: 11px;
+            padding: 6px;
+            cursor: pointer;
+            border-radius: 6px;
+            transition: color 0.3s cubic-bezier(0.4, 0, 0.2, 1), transform 0.2s ease;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+        }
+
+        #theme-control .segment-btn:active {
+            transform: scale(0.95);
+        }
+
+        #theme-control .segment-btn.active {
+            color: #fff !important;
+        }
+
+        body.light-mode #theme-control .segment-btn.active {
+            color: #222 !important;
+        }
+
+        .theme-slider-bg {
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            width: calc(50% - 2px);
+            height: calc(100% - 4px);
+            border-radius: 6px;
+            z-index: 1;
+            transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), background-color 0.3s, box-shadow 0.3s, border 0.3s;
+        }
+
+        /* 다크 테마 활성화 시 (왼쪽 위치) */
+        body:not(.light-mode) .theme-slider-bg {
+            background: #121212;
+            border: 1px solid #ff9d00;
+            box-shadow: 0 0 10px rgba(255, 157, 0, 0.25);
+            transform: translateX(0);
+        }
+
+        /* 라이트 테마 활성화 시 (오른쪽 위치) */
+        body.light-mode .theme-slider-bg {
+            background: #ffffff;
+            border: 1px solid #4a6ee0;
+            box-shadow: 0 2px 10px rgba(74, 110, 224, 0.2);
+            transform: translateX(100%);
+        }
+
+        /* 흑백 모드(Black & White) 전용 CSS 오버라이드 스타일 */
+        body.light-mode .graph-view.bw-mode {
+            background-color: #D5D5D5 !important;
+        }
+
+        body.light-mode .graph-view.bw-mode .node-group rect.main-rect {
+            fill: #ffffff !important;
+            stroke: #000000 !important;
+            stroke-width: var(--node-border-width, 1.5px) !important;
+        }
+
+        body.light-mode .graph-view.bw-mode .node-label {
+            fill: #000000 !important;
+            stroke: #ffffff !important;
+            stroke-width: 3px !important;
+        }
+
+        body.light-mode .graph-view.bw-mode .node-badge-text {
+            fill: #000000 !important;
+            text-shadow: none !important;
+        }
+
+        body.light-mode .graph-view.bw-mode .node-badge-text .sub-index {
+            fill: #666666 !important;
+        }
+
+        body.light-mode .graph-view.bw-mode .node-group rect.badge-rect {
+            fill: #e8e8e8 !important;
+            stroke: none !important;
+        }
+
+        body.light-mode .graph-view.bw-mode .links line {
+            stroke: #000000 !important;
+            stroke-opacity: 0.8 !important;
+        }
+
+        body.light-mode .graph-view.bw-mode svg marker path {
+            fill: #000000 !important;
+        }
+
+        body.light-mode .graph-view.bw-hulls .hull {
+            fill: #888888 !important;
+            stroke: #888888 !important;
+        }
+
+        body:not(.light-mode) .graph-view.bw-mode {
+            background-color: #1E1E1E !important;
+        }
+
+        body:not(.light-mode) .graph-view.bw-mode .node-group rect.main-rect {
+            fill: #1e1e1e !important;
+            stroke: #ffffff !important;
+            stroke-width: var(--node-border-width, 1.5px) !important;
+        }
+
+        body:not(.light-mode) .graph-view.bw-mode .node-label {
+            fill: #ffffff !important;
+            stroke: #1e1e1e !important;
+            stroke-width: 3px !important;
+        }
+
+        body:not(.light-mode) .graph-view.bw-mode .node-badge-text {
+            fill: #ffffff !important;
+            text-shadow: none !important;
+        }
+
+        body:not(.light-mode) .graph-view.bw-mode .node-badge-text .sub-index {
+            fill: #cccccc !important;
+        }
+
+        body:not(.light-mode) .graph-view.bw-mode .node-group rect.badge-rect {
+            fill: #121212 !important;
+            stroke: none !important;
+        }
+
+        body:not(.light-mode) .graph-view.bw-mode .links line {
+            stroke: #ffffff !important;
+            stroke-opacity: 0.8 !important;
+        }
+
+        body:not(.light-mode) .graph-view.bw-mode svg marker path {
+            fill: #ffffff !important;
+        }
+
+        body:not(.light-mode) .graph-view.bw-hulls .hull {
+            fill: #555555 !important;
+            stroke: #555555 !important;
+        }
+
+        /* [red], [blue], [green], [black] 노드 전용 스타일 */
+        .node-group.red-node rect.main-rect {
+            stroke: #ff4d4d !important;
+            stroke-width: calc(var(--node-border-width, 1.5px) + 1.5px) !important;
+        }
+        body.light-mode .node-group.red-node rect.main-rect {
+            stroke: #d32f2f !important;
+        }
+
+        .node-group.blue-node rect.main-rect {
+            stroke: #58a6ff !important;
+            stroke-width: calc(var(--node-border-width, 1.5px) + 1.5px) !important;
+        }
+        body.light-mode .node-group.blue-node rect.main-rect {
+            stroke: #1976d2 !important;
+        }
+
+        .node-group.green-node rect.main-rect {
+            stroke: #4cd964 !important;
+            stroke-width: calc(var(--node-border-width, 1.5px) + 1.5px) !important;
+        }
+        body.light-mode .node-group.green-node rect.main-rect {
+            stroke: #388e3c !important;
+        }
+
+        .node-group.black-node rect.main-rect {
+            stroke: #000000 !important;
+            stroke-width: calc(var(--node-border-width, 1.5px) + 1.5px) !important;
+        }
+
+        /* 흑백 모드(Black & White) 대응 (다크테마 & 라이트테마) */
+        body:not(.light-mode) .graph-view.bw-mode .node-group.red-node rect.main-rect {
+            stroke: #ff4d4d !important;
+            stroke-width: calc(var(--node-border-width, 1.5px) + 1.5px) !important;
+        }
+        body.light-mode .graph-view.bw-mode .node-group.red-node rect.main-rect {
+            stroke: #d32f2f !important;
+            stroke-width: calc(var(--node-border-width, 1.5px) + 1.5px) !important;
+        }
+
+        body:not(.light-mode) .graph-view.bw-mode .node-group.blue-node rect.main-rect {
+            stroke: #58a6ff !important;
+            stroke-width: calc(var(--node-border-width, 1.5px) + 1.5px) !important;
+        }
+        body.light-mode .graph-view.bw-mode .node-group.blue-node rect.main-rect {
+            stroke: #1976d2 !important;
+            stroke-width: calc(var(--node-border-width, 1.5px) + 1.5px) !important;
+        }
+
+        body:not(.light-mode) .graph-view.bw-mode .node-group.green-node rect.main-rect {
+            stroke: #4cd964 !important;
+            stroke-width: calc(var(--node-border-width, 1.5px) + 1.5px) !important;
+        }
+        body.light-mode .graph-view.bw-mode .node-group.green-node rect.main-rect {
+            stroke: #388e3c !important;
+            stroke-width: calc(var(--node-border-width, 1.5px) + 1.5px) !important;
+        }
+
+        body:not(.light-mode) .graph-view.bw-mode .node-group.black-node rect.main-rect {
+            stroke: #000000 !important;
+            stroke-width: calc(var(--node-border-width, 1.5px) + 1.5px) !important;
+        }
+        body.light-mode .graph-view.bw-mode .node-group.black-node rect.main-rect {
+            stroke: #000000 !important;
+            stroke-width: calc(var(--node-border-width, 1.5px) + 1.5px) !important;
+        }
+
+        /* 탭 세그먼트 버튼 스타일 */
+        .tab-segment-control {
+            position: relative;
+            display: flex;
+            background: rgba(0, 0, 0, 0.25);
+            border-radius: 10px;
+            padding: 3px;
+            margin-bottom: 24px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.2);
+        }
+
+        body.light-mode .tab-segment-control {
+            background: rgba(0, 0, 0, 0.08);
+            border-color: rgba(0, 0, 0, 0.1);
+            box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.1);
+        }
+
+        .tab-btn {
+            position: relative;
+            flex: 1;
+            z-index: 2;
+            border: none;
+            background: none;
+            color: #aaa;
+            font-size: 12px;
+            padding: 10px 8px;
+            cursor: pointer;
+            border-radius: 8px;
+            transition: color 0.3s cubic-bezier(0.4, 0, 0.2, 1), transform 0.1s ease;
+            font-weight: 700;
+            text-align: center;
+            letter-spacing: 0.5px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+        }
+
+        body.light-mode .tab-btn {
+            color: #666;
+        }
+
+        .tab-btn:hover:not(.active) {
+            color: #fff;
+        }
+
+        body.light-mode .tab-btn:hover:not(.active) {
+            color: #111;
+        }
+
+        .tab-btn.active {
+            color: white !important;
+        }
+
+        body.light-mode .tab-btn.active {
+            color: white !important;
+        }
+
+        .tab-btn:active {
+            transform: scale(0.96);
+        }
+
+        .tab-slider-bg {
+            position: absolute;
+            top: 3px;
+            left: 3px;
+            width: calc(50% - 3px);
+            height: calc(100% - 6px);
+            background: linear-gradient(135deg, var(--node-color), var(--node-hover));
+            border-radius: 8px;
+            z-index: 1;
+            transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+        }
+
+        .tab-content {
+            display: none;
+        }
+
+        .tab-content.active {
+            display: block;
+            animation: tabFadeIn 0.3s ease;
+        }
+
+        @keyframes tabFadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(4px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+    </style>
+</head>
+
+<body
+    style="margin: 0; overflow: hidden; font-family: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui, Roboto, 'Helvetica Neue', 'Segoe UI', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', sans-serif;">
+
+    <div class="app-container">
+        <!-- 왼쪽 아웃라인 에디터 -->
+        <div class="outline-editor" id="outline-editor">
+            <div class="outline-header">
+                <span>Outline Editor</span>
+                <span id="save-status" style="font-size: 10px; opacity: 0.5;">Saved</span>
+            </div>
+            <div class="toolbar">
+                <button class="toolbar-btn primary" id="btn-new">
+                    <span>+</span> New
+                </button>
+                <button class="toolbar-btn" id="btn-import">
+                    <span>↓</span> Import
+                </button>
+                <button class="toolbar-btn" id="btn-export">
+                    <span>↑</span> Export
+                </button>
+                <button class="toolbar-btn" id="btn-demo">
+                    <span>★</span> Demo
+                </button>
+                <input type="file" id="file-input" accept=".md,.txt" style="display: none;">
+            </div>
+            <textarea id="editor" spellcheck="false" placeholder="Type here..."></textarea>
+            <div class="resize-handle" id="editor-resize-handle"></div>
+        </div>
+
+        <!-- 오른쪽 그래프 뷰 -->
+        <div class="graph-view">
+            <svg>
+                <defs>
+                    <!-- Markers will be generated dynamically based on depth and color mode -->
+                </defs>
+            </svg>
+
+            <button class="open-controls-btn visible" id="btn-open-controls">⚙ 설정 열기</button>
+
+            <div class="controls minimized" id="panel-controls">
+                <div class="controls-header">
+                    <h3>설정</h3>
+                    <button class="minimize-btn" id="btn-minimize-controls" title="최소화">×</button>
+                </div>
+
+                <div class="tab-segment-control" id="settings-tab-control">
+                    <div class="tab-slider-bg"></div>
+                    <button class="tab-btn active" data-tab="editor">📝 에디터 설정</button>
+                    <button class="tab-btn" data-tab="graph">🕸️ 그래프 설정</button>
+                </div>
+
+                <div id="tab-content-editor" class="tab-content active">
+                    <div class="control-group">
+                        <label>에디터 옵션</label>
+                        <div class="control-row">
+                            <span>줄바꿈 활성화</span>
+                            <div class="segment-control mini" id="wrap-control">
+                                <button class="segment-btn" data-value="true">ON</button>
+                                <button class="segment-btn active" data-value="false">OFF</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="tab-content-graph" class="tab-content">
+                    <div class="control-group">
+                        <label>테마</label>
+                        <div class="segment-control theme-segment-control" id="theme-control">
+                            <div class="theme-slider-bg"></div>
+                            <button class="segment-btn active" data-value="dark">🌙 다크</button>
+                            <button class="segment-btn" data-value="light">☀️ 라이트</button>
+                        </div>
+                    </div>
+
+                    <div class="control-group">
+                        <label>노드 색상 모드</label>
+                        <div class="segment-control" id="color-mode-control">
+                            <button class="segment-btn active" data-mode="colorful">색상</button>
+                            <button class="segment-btn" data-mode="gray">그레이</button>
+                            <button class="segment-btn" data-mode="bw">흑백</button>
+                        </div>
+                        <div class="control-row" id="bw-hull-color-row" style="margin-top: 10px; display: none;">
+                            <span>영역 색상 (흑백 모드)</span>
+                            <div class="segment-control mini" id="bw-hull-color-control">
+                                <button class="segment-btn active" data-value="bw">흑백</button>
+                                <button class="segment-btn" data-value="color">컬러</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="control-group">
+                        <label>표시 옵션</label>
+                        <div class="control-row">
+                            <span>라벨 표시</span>
+                            <div class="segment-control mini" id="label-control">
+                                <button class="segment-btn active" data-value="true">ON</button>
+                                <button class="segment-btn" data-value="false">OFF</button>
+                            </div>
+                        </div>
+                        <div class="control-row">
+                            <span>노드 번호 표시</span>
+                            <div class="segment-control mini" id="node-number-control">
+                                <button class="segment-btn active" data-value="true">ON</button>
+                                <button class="segment-btn" data-value="false">OFF</button>
+                            </div>
+                        </div>
+
+                        <div class="control-row">
+                            <span>링크 표시</span>
+                            <div class="segment-control mini" id="link-control">
+                                <button class="segment-btn active" data-value="true">ON</button>
+                                <button class="segment-btn" data-value="false">OFF</button>
+                            </div>
+                        </div>
+                        <div class="control-row">
+                            <span>연결선 굵기 차등</span>
+                            <div class="segment-control mini" id="link-thickness-control">
+                                <button class="segment-btn active" data-value="true">ON</button>
+                                <button class="segment-btn" data-value="false">OFF</button>
+                            </div>
+                        </div>
+                        <div class="control-row" id="link-width-row" style="display: none;">
+                            <span>연결선 두께</span>
+                            <input type="range" id="range-link-width" min="1" max="10" step="0.5" value="3">
+                            <span id="val-link-width" class="val-display">3.0px</span>
+                        </div>
+                        <div class="control-row">
+                            <span>화살표 표시</span>
+                            <div class="segment-control mini" id="arrow-control">
+                                <button class="segment-btn" data-value="true">ON</button>
+                                <button class="segment-btn active" data-value="false">OFF</button>
+                            </div>
+                        </div>
+                        <div class="control-row" id="arrow-size-row" style="display: flex;">
+                            <span>화살표 크기</span>
+                            <input type="range" id="range-arrow-size" min="1" max="10" step="0.5" value="3">
+                            <span id="val-arrow-size" class="val-display">3.0</span>
+                        </div>
+                        <div class="control-row">
+                            <span>실시간 자동 맞춤</span>
+                            <div class="segment-control mini" id="fit-control">
+                                <button class="segment-btn" data-value="true">ON</button>
+                                <button class="segment-btn active" data-value="false">OFF</button>
+                            </div>
+                        </div>
+                        <div class="control-row">
+                            <span>중복 이름 병합</span>
+                            <div class="segment-control mini" id="merge-control">
+                                <button class="segment-btn active" data-value="true">ON</button>
+                                <button class="segment-btn" data-value="false">OFF</button>
+                            </div>
+                        </div>
+                        <div class="control-row">
+                            <span>노드 위치 저장</span>
+                            <div class="segment-control mini" id="persist-control">
+                                <button class="segment-btn active" data-value="true">ON</button>
+                                <button class="segment-btn" data-value="false">OFF</button>
+                            </div>
+                        </div>
+                        <div class="control-row">
+                            <span>미고정 노드 표시기</span>
+                            <div class="segment-control mini" id="unpinned-indicator-control">
+                                <button class="segment-btn active" data-value="true">ON</button>
+                                <button class="segment-btn" data-value="false">OFF</button>
+                            </div>
+                        </div>
+                        <div class="control-row">
+                            <span>다중 선택 모드</span>
+                            <div class="segment-control mini" id="multiselect-control">
+                                <button class="segment-btn" data-value="true">ON</button>
+                                <button class="segment-btn active" data-value="false">OFF</button>
+                            </div>
+                        </div>
+                        <div class="control-row">
+                            <span>영역 표시</span>
+                            <div class="segment-control mini" id="hull-control">
+                                <button class="segment-btn" data-value="true">ON</button>
+                                <button class="segment-btn active" data-value="false">OFF</button>
+                            </div>
+                        </div>
+                        <div class="control-row">
+                            <span>노드 여백 축소</span>
+                            <div class="segment-control mini" id="collapse-margin-control">
+                                <button class="segment-btn" data-value="true">ON</button>
+                                <button class="segment-btn active" data-value="false">OFF</button>
+                            </div>
+                        </div>
+                        <div class="control-row">
+                            <span>글꼴 굵기 레벨</span>
+                            <div class="segment-control mini" id="font-weight-control">
+                                <button class="segment-btn active" data-value="true">ON</button>
+                                <button class="segment-btn" data-value="false">OFF</button>
+                            </div>
+                        </div>
+                        <div class="control-row" id="font-weight-row" style="display: none;">
+                            <span>기본 글꼴 굵기</span>
+                            <input type="range" id="range-font-weight" min="100" max="900" step="100" value="600">
+                            <span id="val-font-weight" class="val-display">600</span>
+                        </div>
+                        <div class="control-row" id="zoom-compensation-row">
+                            <span>축소 시 가독성 보정</span>
+                            <input type="range" id="range-zoom-compensation" min="0" max="1" step="0.1" value="0.6">
+                            <span id="val-zoom-compensation" class="val-display">0.6</span>
+                        </div>
+
+                        <div class="control-row">
+                            <span>그래프 글꼴</span>
+                            <div class="segment-control" id="font-family-control" style="width: 190px; margin-top: 0;">
+                                <button class="segment-btn" data-value="hamchorom"
+                                    style="font-family: 'Hamchorom', serif; font-size: 10px;">함초롬바탕</button>
+                                <button class="segment-btn" data-value="serif"
+                                    style="font-family: 'Noto Serif KR', serif; font-size: 10px;">본명조</button>
+                                <button class="segment-btn active" data-value="sans-serif"
+                                    style="font-family: 'Pretendard Variable', Pretendard, sans-serif; font-size: 10px;">고딕체</button>
+                            </div>
+                        </div>
+                        <div class="control-row">
+                            <span>모서리 스타일</span>
+                            <div class="segment-control" id="border-style-control" style="width: 120px; margin-top: 0;">
+                                <button class="segment-btn active" data-value="rounded"
+                                    style="display: flex; align-items: center; justify-content: center; gap: 4px;">
+                                    <svg width="10" height="10" viewBox="0 0 12 12"
+                                        style="fill: none; stroke: currentColor; stroke-width: 2;">
+                                        <rect x="1.5" y="1.5" width="9" height="9" rx="3" ry="3" />
+                                    </svg>
+                                    둥글게
+                                </button>
+                                <button class="segment-btn" data-value="square"
+                                    style="display: flex; align-items: center; justify-content: center; gap: 4px;">
+                                    <svg width="10" height="10" viewBox="0 0 12 12"
+                                        style="fill: none; stroke: currentColor; stroke-width: 2;">
+                                        <rect x="1.5" y="1.5" width="9" height="9" rx="0" ry="0" />
+                                    </svg>
+                                    각지게
+                                </button>
+                            </div>
+                        </div>
+                        <div class="control-row" id="node-border-width-row">
+                            <span>노드 테두리 두께</span>
+                            <div style="display: flex; flex-direction: column; align-items: center; width: 100px;">
+                                <input type="range" id="range-node-border-width" min="0.5" max="2" step="0.5"
+                                    value="1.5" style="margin: 0; width: 100px;">
+                                <div
+                                    style="display: flex; justify-content: space-between; width: 100%; font-size: 8px; color: #888; margin-top: 2px; padding: 0 1px; box-sizing: border-box; font-family: monospace; line-height: 1;">
+                                    <span>0.5</span>
+                                    <span>1.0</span>
+                                    <span style="color: var(--node-color); font-weight: 800;" title="기본값">1.5*</span>
+                                    <span>2.0</span>
+                                </div>
+                            </div>
+                            <span id="val-node-border-width" class="val-display">1.5px</span>
+                        </div>
+                        <div class="control-row" id="node-size-row">
+                            <span>노드 크기</span>
+                            <input type="range" id="range-node-size" min="0.5" max="2" step="0.5" value="1">
+                            <span id="val-node-size" class="val-display">1.0×</span>
+                        </div>
+                        <div class="control-row" id="depth-ratio-row">
+                            <span>계층 크기 비율</span>
+                            <input type="range" id="range-depth-ratio" min="0.50" max="1.00" step="0.1" value="0.92">
+                            <span id="val-depth-ratio" class="val-display">0.92</span>
+                        </div>
+                    </div>
+
+                    <div class="control-group">
+                        <label>물리 효과</label>
+                        <div class="control-row">
+                            <span>반발력</span>
+                            <input type="range" id="range-charge" min="-1000" max="0" value="-300">
+                            <span id="val-charge" class="val-display">-300</span>
+                        </div>
+                        <div class="control-row">
+                            <span>링크 거리</span>
+                            <input type="range" id="range-distance" min="10" max="300" value="100">
+                            <span id="val-distance" class="val-display">100</span>
+                        </div>
+                        <div class="control-row">
+                            <span>중심 중력</span>
+                            <input type="range" id="range-gravity" min="0" max="0.5" step="0.01" value="0.1">
+                            <span id="val-gravity" class="val-display">0.10</span>
+                        </div>
+                        <div class="control-row">
+                            <span>노드 충돌</span>
+                            <input type="range" id="range-collide" min="0" max="100" value="30">
+                            <span id="val-collide" class="val-display">30</span>
+                        </div>
+                        <button class="toolbar-btn" id="btn-reset-physics"
+                            style="width: 100%; margin-top: 10px; font-size: 11px; height: 28px;">물리 효과 초기화</button>
+                    </div>
+
+                    <div class="control-group">
+                        <div class="help-text">
+                            • <strong>드래그</strong>: 노드 이동 및 고정 (Pin)<br>
+                            • <strong>더블 클릭</strong>: 고정 해제 (Unpin)<br>
+                            • <strong>마우스 휠</strong>: 확대/축소<br>
+                            • <strong>다중 선택 모드 ON</strong>:<br>
+                            &nbsp;&nbsp;- Shift + 드래그: 영역 선택<br>
+                            &nbsp;&nbsp;- Shift + 클릭: 개별 선택 추가/제거<br>
+                            &nbsp;&nbsp;- 선택 후 드래그: 다중 노드 동시 이동
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="tooltip" id="tooltip"></div>
+
+    <script>
+        // 1. 초기 데이터
+        const DEMO_TEXT = `Obsidian
+  생산성
+  제컨카스텐
+    메모 작성
+      생산성
+  데이터 시각화
+    D3.js
+      HTML/CSS
+  Workflow
+    생산성
+자출
+  생산성`;
+
+        let nodes = [];
+        let links = [];
+        let currentTicked = null;
+
+        // 그래프 뷰의 활성 폰트 패밀리 반환
+        function getGraphFontFamily() {
+            const fontControl = d3.select("#font-family-control .segment-btn.active");
+            const value = fontControl.size() > 0 ? fontControl.attr("data-value") : "sans-serif";
+            if (value === "hamchorom") {
+                return "'Hamchorom', 'Noto Serif KR', serif";
+            } else if (value === "serif") {
+                return "'Noto Serif KR', 'Noto Serif CJK KR', 'noto cjk kr serif', serif";
+            } else {
+                return "'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui, Roboto, 'Helvetica Neue', 'Segoe UI', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', sans-serif";
+            }
+        }
+
+        // 텍스트 너비 계산 유틸리티 (캔버스 활용)
+        const textMeasurer = document.createElement("canvas").getContext("2d");
+        function getTextWidth(text, font = "600 11px 'Pretendard Variable', Pretendard, sans-serif") {
+            textMeasurer.font = font;
+            return textMeasurer.measureText(text).width;
+        }
+
+        // 2. SVG 및 줌 설정
+        const svg = d3.select("svg");
+        const container = svg.append("g");
+        let focusedRootId = null;
+
+        // 다중 선택 상태 및 variables
+        const selectedNodeIds = new Set();
+        let isDrawingSelection = false;
+        let selectionStartPoint = null;
+        let selectionBox = null;
+        let selectionDragged = false;
+        let selectedNodesToUnpin = new Set();
+        const dragInitialStates = new Map();
+
+        function updateSelectionVisuals() {
+            nodeLayer.selectAll(".node-group")
+                .classed("selected", d => selectedNodeIds.has(d.id));
+        }
+
+        const zoom = d3.zoom()
+            .scaleExtent([0.1, 8])
+            .filter(event => {
+                const multiSelectEnabled = d3.select("#multiselect-control .segment-btn.active").attr("data-value") === "true";
+                if (multiSelectEnabled && event.shiftKey) {
+                    return false; // Shift key dragging is reserved for selection box drawing
+                }
+                return !event.ctrlKey && !event.button; // Default filter
+            })
+            .on("zoom", (event) => {
+                container.attr("transform", event.transform);
+                if (currentTicked) currentTicked(event);
+            });
+
+        svg.call(zoom)
+            .on("dblclick.zoom", null)
+            .on("contextmenu", (event) => {
+                if (event.target.tagName === "svg") {
+                    event.preventDefault();
+                    focusedRootId = null;
+                    updateFocus();
+                }
+            });
+
+        // Shift+Drag selection box drawing event handlers
+        svg.on("mousedown", function (event) {
+            const multiSelectEnabled = d3.select("#multiselect-control .segment-btn.active").attr("data-value") === "true";
+
+            // Background check: ignore if started on a node group
+            const clickedNode = event.target.closest(".node-group");
+            if (clickedNode) return;
+
+            if (multiSelectEnabled && event.shiftKey && event.button === 0) {
+                isDrawingSelection = true;
+                selectionDragged = false;
+
+                const [mx, my] = d3.pointer(event, container.node());
+                selectionStartPoint = { x: mx, y: my };
+
+                container.selectAll(".selection-rect").remove();
+
+                selectionBox = container.append("rect")
+                    .attr("class", "selection-rect")
+                    .attr("x", mx)
+                    .attr("y", my)
+                    .attr("width", 0)
+                    .attr("height", 0)
+                    .style("fill", "rgba(0, 200, 255, 0.15)")
+                    .style("stroke", "var(--selected-stroke)")
+                    .style("stroke-width", "1.5px")
+                    .style("stroke-dasharray", "4,4")
+                    .style("rx", "2px")
+                    .style("ry", "2px");
+
+                selectedNodeIds.clear();
+                updateSelectionVisuals();
+                event.preventDefault();
+            }
+        });
+
+        // Use window listener for robustness during dragging outside boundaries
+        window.addEventListener("mousemove", function (event) {
+            if (!isDrawingSelection || !selectionStartPoint) return;
+
+            const [mx, my] = d3.pointer(event, container.node());
+
+            const x = Math.min(selectionStartPoint.x, mx);
+            const y = Math.min(selectionStartPoint.y, my);
+            const w = Math.abs(selectionStartPoint.x - mx);
+            const h = Math.abs(selectionStartPoint.y - my);
+
+            if (w > 2 || h > 2) {
+                selectionDragged = true;
+            }
+
+            if (selectionBox) {
+                selectionBox
+                    .attr("x", x)
+                    .attr("y", y)
+                    .attr("width", w)
+                    .attr("height", h);
+            }
+
+            nodes.forEach(d => {
+                const nodeWidth = d.totalWidth || 60;
+                const nodeHeight = d.totalHeight || 26;
+                const nodeLeft = d.x - nodeWidth / 2;
+                const nodeRight = d.x + nodeWidth / 2;
+                const nodeTop = d.y - nodeHeight / 2;
+                const nodeBottom = d.y + nodeHeight / 2;
+
+                const isInside = nodeLeft <= x + w && nodeRight >= x && nodeTop <= y + h && nodeBottom >= y;
+                if (isInside) {
+                    selectedNodeIds.add(d.id);
+                } else {
+                    selectedNodeIds.delete(d.id);
+                }
+            });
+
+            updateSelectionVisuals();
+        });
+
+        window.addEventListener("mouseup", function (event) {
+            if (isDrawingSelection) {
+                isDrawingSelection = false;
+                selectionStartPoint = null;
+                if (selectionBox) {
+                    selectionBox.remove();
+                    selectionBox = null;
+                }
+            }
+        });
+
+        svg.on("click", function (event) {
+            if (selectionDragged) {
+                selectionDragged = false;
+                event.stopPropagation();
+                return;
+            }
+            // Clear selection if clicking on the background, links, or hulls
+            const isBgClick = event.target === svg.node() ||
+                event.target.tagName === 'svg' ||
+                event.target.className === 'hull' ||
+                event.target.tagName === 'line';
+            if (isBgClick) {
+                const multiSelectEnabled = d3.select("#multiselect-control .segment-btn.active").attr("data-value") === "true";
+                if (multiSelectEnabled) {
+                    selectedNodeIds.clear();
+                    updateSelectionVisuals();
+                }
+            }
+        });
+
+        // 3. 힘(Force) 시뮬레이션
+        const simulation = d3.forceSimulation()
+            .force("link", d3.forceLink().id(d => d.id).distance(100))
+            .force("charge", d3.forceManyBody().strength(-300))
+            .force("collision", d3.forceCollide().radius(d => d.collideRadius || 30))
+            .force("x", d3.forceX().strength(0.1))
+            .force("y", d3.forceY().strength(0.1))
+            .force("cluster", (alpha) => {
+                const centroids = new Map();
+                nodes.forEach(n => {
+                    if (!n.rootId) return;
+                    if (!centroids.has(n.rootId)) centroids.set(n.rootId, { x: 0, y: 0, count: 0, nodes: [] });
+                    const c = centroids.get(n.rootId);
+                    c.x += n.x; c.y += n.y; c.count++; c.nodes.push(n);
+                });
+                const cList = [];
+                centroids.forEach((c, id) => {
+                    c.x /= c.count; c.y /= c.count; cList.push(c);
+                    c.nodes.forEach(n => {
+                        n.vx += (c.x - n.x) * alpha * 0.05;
+                        n.vy += (c.y - n.y) * alpha * 0.05;
+                    });
+                });
+                for (let i = 0; i < cList.length; i++) {
+                    for (let j = i + 1; j < cList.length; j++) {
+                        const c1 = cList[i], c2 = cList[j];
+                        const dx = c1.x - c2.x, dy = c1.y - c2.y;
+                        const l = Math.sqrt(dx * dx + dy * dy) || 1;
+                        const r = 280;
+                        if (l < r) {
+                            const s = (r - l) * alpha * 0.6;
+                            const fx = (dx / l) * s, fy = (dy / l) * s;
+                            c1.nodes.forEach(n => { n.vx += fx; n.vy += fy; });
+                            c2.nodes.forEach(n => { n.vx -= fx; n.vy -= fy; });
+                        }
+                    }
+                }
+            });
+
+        // 4. 레이어
+        const hullLayer = container.append("g").attr("class", "hulls");
+        const linkLayer = container.append("g").attr("class", "links");
+        const nodeLayer = container.append("g").attr("class", "nodes");
+
+        function autoFitToScreen(duration = 750) {
+            if (nodes.length === 0) return;
+            const rect = document.querySelector(".graph-view").getBoundingClientRect();
+            if (rect.width === 0 || rect.height === 0) return;
+
+            const visibleNodes = focusedRootId ? nodes.filter(n => n.rootId === focusedRootId) : nodes;
+            if (visibleNodes.length === 0) return;
+
+            let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+            visibleNodes.forEach(d => {
+                const w = (d.totalWidth || 60) / 2;
+                const h = (d.totalHeight || 26) / 2;
+                minX = Math.min(minX, d.x - w);
+                maxX = Math.max(maxX, d.x + w);
+                minY = Math.min(minY, d.y - h);
+                maxY = Math.max(maxY, d.y + h);
+            });
+
+            // 영역 표시 중이면 영역 패딩도 고려
+            const showHulls = d3.select("#hull-control .segment-btn.active").attr("data-value") === "true";
+
+            const panel = document.getElementById("panel-controls");
+            const isPanelVisible = panel && !panel.classList.contains("minimized");
+            const panelWidth = isPanelVisible ? (panel.getBoundingClientRect().width + 20) : 0;
+            const unobscuredWidth = Math.max(100, rect.width - panelWidth);
+
+            // 창 크기가 작을 때 낭비되는 빈 공간을 없애기 위해 화면 크기에 비례하는 타이트한 패딩 적용
+            const minDim = Math.min(unobscuredWidth, rect.height);
+            const dynamicPadding = Math.max(5, minDim * 0.02); // 최소 5px 여백 유지
+            const padding = dynamicPadding + (showHulls ? 15 : 0);
+
+            const fullWidth = maxX - minX + padding * 2;
+            const fullHeight = maxY - minY + padding * 2;
+            const center = [(minX + maxX) / 2, (minY + maxY) / 2];
+
+            // 빈 공간 없이 꽉 차게 렌더링되도록 최대 확대 한도를 기존 1.2에서 2.5로 상향
+            const scale = Math.min(unobscuredWidth / fullWidth, rect.height / fullHeight, 2.5);
+            const transform = d3.zoomIdentity.translate(unobscuredWidth / 2, rect.height / 2).scale(scale).translate(-center[0], -center[1]);
+
+            if (duration === 0) svg.call(zoom.transform, transform);
+            else svg.transition().duration(duration).call(zoom.transform, transform);
+        }
+
+        function updateFocus() {
+            const isFocus = focusedRootId !== null;
+            container.classed("focus-mode", isFocus);
+
+            nodeLayer.selectAll(".node-group").classed("focused", d => !isFocus || d.rootId === focusedRootId);
+            linkLayer.selectAll("line").classed("focused", d => !isFocus || (d.source.rootId === focusedRootId && d.target.rootId === focusedRootId));
+            hullLayer.selectAll("path").classed("focused", d => !isFocus || d === focusedRootId);
+
+            autoFitToScreen();
+        }
+
+        function updatePinnedStates() {
+            const showUnpinnedIndicator = d3.select("#unpinned-indicator-control .segment-btn.active").attr("data-value") === "true";
+            nodeLayer.selectAll(".node-group").each(function (n) {
+                const isPinned = n.fx !== null && n.fx !== undefined;
+                d3.select(this).classed("pinned", isPinned);
+                d3.select(this).select(".unpinned-indicator")
+                    .style("display", (!isPinned && showUnpinnedIndicator) ? null : "none");
+            });
+        }
+
+        // 5. 업데이트
+        function updateGraph(isMajorChange = false) {
+            const t = d3.transition().duration(isMajorChange ? 500 : 0);
+            const varyLinkThickness = d3.select("#link-thickness-control .segment-btn.active").attr("data-value") === "true";
+            const customLinkWidth = parseFloat(d3.select("#range-link-width").property("value")) || 3.0;
+
+            // 계층별 가독성을 위한 색상 팔레트 (10단계로 확장)
+            const depthColors = ["#5c85ff", "#e06c75", "#98c379", "#d19a66", "#c678dd", "#56b6c2", "#e5c07b", "#ff75a0", "#82aaff", "#c3e88d"];
+            const getHierarchyColor = (depth) => depthColors[Math.min(depth, depthColors.length - 1)];
+
+            const colorMode = d3.select("#color-mode-control .segment-btn.active").attr("data-mode") || "colorful";
+            const isColorless = colorMode === "gray" || colorMode === "bw";
+            d3.select(".graph-view").classed("bw-mode", colorMode === "bw");
+
+            const bwHullColorBtn = d3.select("#bw-hull-color-control .segment-btn.active");
+            const bwHullColor = bwHullColorBtn.size() > 0 ? bwHullColorBtn.attr("data-value") : "bw";
+            d3.select(".graph-view").classed("bw-hulls", colorMode === "bw" && bwHullColor === "bw");
+
+            d3.select(".graph-view").classed("gray-mode", colorMode === "gray");
+            const showArrows = d3.select("#arrow-control .segment-btn.active").attr("data-value") === "true";
+            const showHulls = d3.select("#hull-control .segment-btn.active").attr("data-value") === "true";
+            const collapseMargins = d3.select("#collapse-margin-control .segment-btn.active").attr("data-value") === "true";
+            const varyFontWeight = d3.select("#font-weight-control .segment-btn.active").attr("data-value") === "true";
+            const showNumbers = d3.select("#node-number-control .segment-btn.active").attr("data-value") === "true";
+            const showUnpinnedIndicator = d3.select("#unpinned-indicator-control .segment-btn.active").attr("data-value") === "true";
+            d3.select(".graph-view").classed("use-unpinned-indicator", showUnpinnedIndicator);
+            const borderStyle = d3.select("#border-style-control .segment-btn.active").attr("data-value") || "rounded";
+            d3.select(".graph-view").classed("square-nodes", borderStyle === "square");
+            const arrowScale = parseFloat(d3.select("#range-arrow-size").property("value")) || 3.0;
+
+            // 화살표 마커 동적 생성 (타겟 노드의 색상과 일치하도록)
+            const maxDepth = nodes.length > 0 ? Math.max(...nodes.map(n => n.depth || 0)) : 0;
+            const markerData = [];
+            for (let i = 0; i <= Math.max(maxDepth, 10); i++) {
+                markerData.push({ depth: i, colorless: false });
+                markerData.push({ depth: i, colorless: true });
+            }
+
+            d3.select("svg defs").selectAll("marker.dynamic-arrow")
+                .data(markerData, d => `${d.depth}-${d.colorless}`)
+                .join("marker")
+                .attr("class", "dynamic-arrow")
+                .attr("id", d => `arrow-${d.depth}-${d.colorless}`)
+                .attr("viewBox", "0 -5 10 10")
+                .attr("refX", 0)
+                .attr("refY", 0)
+                .attr("markerWidth", arrowScale)
+                .attr("markerHeight", arrowScale)
+                .attr("orient", "auto")
+                .attr("markerUnits", "strokeWidth") // 선 두께에 비례해 커지도록 설정
+                .selectAll("path")
+                .data(d => [d])
+                .join("path")
+                .attr("d", "M0,-5L10,0L0,5")
+                .attr("fill", d => {
+                    if (colorMode === "bw") {
+                        const isLight = document.body.classList.contains("light-mode");
+                        return isLight ? "#000000" : "#ffffff";
+                    }
+                    return d.colorless ? "var(--link-color)" : getHierarchyColor(d.depth);
+                });
+
+            // 선 그라디언트(Gradient) 동적 생성
+            links.forEach((d, i) => {
+                if (!d.gradId) {
+                    const s = (d.source.id || d.source).replace(/[^a-zA-Z0-9]/g, "_");
+                    const t = (d.target.id || d.target).replace(/[^a-zA-Z0-9]/g, "_");
+                    d.gradId = `grad-${s}-${t}-${i}`;
+                }
+            });
+
+            const linkGradients = d3.select("svg defs").selectAll("linearGradient.link-grad")
+                .data(links, d => d.gradId);
+
+            const linkGradientsEnter = linkGradients.enter()
+                .append("linearGradient")
+                .attr("class", "link-grad")
+                .attr("id", d => d.gradId)
+                .attr("gradientUnits", "userSpaceOnUse");
+
+            linkGradientsEnter.append("stop").attr("class", "stop-source").attr("offset", "0%");
+            linkGradientsEnter.append("stop").attr("class", "stop-target").attr("offset", "100%");
+
+            linkGradients.exit().remove();
+
+            d3.select("svg defs").selectAll("linearGradient.link-grad").each(function (d) {
+                const src = typeof d.source === "string" ? nodes.find(n => n.id === d.source) : d.source;
+                const tgt = typeof d.target === "string" ? nodes.find(n => n.id === d.target) : d.target;
+
+                let srcColor, tgtColor;
+                if (colorMode === "bw") {
+                    const isLight = document.body.classList.contains("light-mode");
+                    const bwColor = isLight ? "#000000" : "#ffffff";
+                    srcColor = bwColor;
+                    tgtColor = bwColor;
+                } else {
+                    srcColor = isColorless ? "var(--link-color)" : getHierarchyColor(src ? (src.depth || 0) : 0);
+                    tgtColor = isColorless ? "var(--link-color)" : getHierarchyColor(tgt ? (tgt.depth || 0) : 0);
+                }
+
+                d3.select(this).select(".stop-source").attr("stop-color", srcColor);
+                d3.select(this).select(".stop-target").attr("stop-color", tgtColor);
+            });
+
+            // 영역(Hulls) 업데이트
+            const rootIds = Array.from(new Set(nodes.map(d => d.rootId).filter(id => id)));
+            const groupColorScale = d3.scaleOrdinal(d3.schemeObservable10).domain(rootIds);
+
+            const hulls = hullLayer.selectAll("path").data(showHulls ? rootIds : [], d => d)
+                .join(
+                    enter => enter.append("path")
+                        .attr("class", "hull")
+                        .style("opacity", 0)
+                        .call(e => e.transition(t).style("opacity", 0.15)),
+                    update => update,
+                    exit => exit.transition(t).style("opacity", 0).remove()
+                )
+                .style("fill", d => groupColorScale(d))
+                .style("stroke", d => groupColorScale(d))
+                .style("stroke-width", 20)
+                .style("stroke-linejoin", "round")
+                .style("pointer-events", "none");
+
+            const linkSelection = linkLayer.selectAll("line").data(links, d => `${d.source.id || d.source}-${d.target.id || d.target}`)
+                .join(
+                    enter => enter.append("line")
+                        .attr("stroke-opacity", varyLinkThickness ? 0.8 : 1.0)
+                        .style("stroke-width", d => {
+                            if (!varyLinkThickness) return customLinkWidth + "px";
+                            const src = typeof d.source === "string" ? nodes.find(n => n.id === d.source) : d.source;
+                            const depth = src ? (src.depth || 0) : 0;
+                            const thickness = [10.0, 6.0, 4.0, 3.0];
+                            return thickness[Math.min(depth, thickness.length - 1)] + "px";
+                        })
+                        .style("stroke", d => `url(#${d.gradId})`)
+                        .style("color", d => {
+                            const src = typeof d.source === "string" ? nodes.find(n => n.id === d.source) : d.source;
+                            const depth = src ? (src.depth || 0) : 0;
+                            return isColorless ? "var(--link-color)" : getHierarchyColor(depth);
+                        })
+                        .attr("marker-end", showArrows ? d => {
+                            const tgt = typeof d.target === "string" ? nodes.find(n => n.id === d.target) : d.target;
+                            const tgtDepth = tgt ? (tgt.depth || 0) : 0;
+                            return `url(#arrow-${tgtDepth}-${isColorless})`;
+                        } : null)
+                        .style("opacity", 0)
+                        .call(e => e.transition(t).style("opacity", varyLinkThickness ? 0.6 : 1.0)),
+                    update => update.attr("marker-end", showArrows ? d => {
+                        const tgt = typeof d.target === "string" ? nodes.find(n => n.id === d.target) : d.target;
+                        const tgtDepth = tgt ? (tgt.depth || 0) : 0;
+                        return `url(#arrow-${tgtDepth}-${isColorless})`;
+                    } : null)
+                        .attr("stroke-opacity", varyLinkThickness ? 0.8 : 1.0)
+                        .style("stroke-width", d => {
+                            if (!varyLinkThickness) return customLinkWidth + "px";
+                            const src = typeof d.source === "string" ? nodes.find(n => n.id === d.source) : d.source;
+                            const depth = src ? (src.depth || 0) : 0;
+                            const thickness = [10.0, 6.0, 4.0, 3.0];
+                            return thickness[Math.min(depth, thickness.length - 1)] + "px";
+                        })
+                        .style("stroke", d => `url(#${d.gradId})`)
+                        .style("color", d => {
+                            const src = typeof d.source === "string" ? nodes.find(n => n.id === d.source) : d.source;
+                            const depth = src ? (src.depth || 0) : 0;
+                            return isColorless ? "var(--link-color)" : getHierarchyColor(depth);
+                        })
+                        .call(u => u.transition(t).style("opacity", varyLinkThickness ? 0.6 : 1.0)),
+                    exit => exit.transition(t).style("opacity", 0).remove()
+                );
+
+            const nodeGroups = nodeLayer.selectAll(".node-group").data(nodes, d => d.id)
+                .join(
+                    enter => {
+                        const g = enter.append("g").attr("class", "node-group")
+                            .classed("pinned", d => d.fx !== null && d.fx !== undefined)
+                            .style("opacity", 0)
+                            .call(d3.drag().on("start", dragstarted).on("drag", dragged).on("end", dragended))
+                            .on("click", (event, d) => {
+                                if (event.defaultPrevented) return;
+                                const multiSelectEnabled = d3.select("#multiselect-control .segment-btn.active").attr("data-value") === "true";
+                                if (!multiSelectEnabled) return;
+
+                                if (event.shiftKey) {
+                                    if (selectedNodeIds.has(d.id)) {
+                                        selectedNodeIds.delete(d.id);
+                                    } else {
+                                        selectedNodeIds.add(d.id);
+                                    }
+                                } else {
+                                    selectedNodeIds.clear();
+                                    selectedNodeIds.add(d.id);
+                                }
+                                updateSelectionVisuals();
+                                event.stopPropagation();
+                            })
+                            .on("dblclick", (event, d) => {
+                                const multiSelectEnabled = d3.select("#multiselect-control .segment-btn.active").attr("data-value") === "true";
+                                // Use the selection snapshot before single clicks cleared it
+                                const toUnpin = (multiSelectEnabled && selectedNodesToUnpin.has(d.id)) ? selectedNodesToUnpin : new Set([d.id]);
+
+                                nodes.forEach(n => {
+                                    if (toUnpin.has(n.id)) {
+                                        n.fx = n.fy = null;
+                                    }
+                                });
+                                updatePinnedStates();
+                                simulation.alpha(0.05).restart();
+                                autoSave();
+                            })
+                            .on("contextmenu", (event, d) => {
+                                event.preventDefault();
+                                focusedRootId = (focusedRootId === d.rootId) ? null : d.rootId;
+                                updateFocus();
+                            })
+                            .on("mouseover", showTooltip).on("mousemove", moveTooltip).on("mouseout", hideTooltip);
+
+                        g.append("rect").attr("class", "main-rect");
+                        g.append("rect").attr("class", "badge-rect");
+                        g.append("text").attr("class", "node-label");
+                        g.append("polygon").attr("class", "unpinned-indicator");
+
+                        const badge = g.append("text").attr("class", "node-badge-text");
+                        badge.append("tspan").attr("class", "main-level");
+                        badge.append("tspan").attr("class", "sub-index").attr("dx", 1).attr("dy", 2);
+
+                        return g.call(e => e.transition(t).style("opacity", 1));
+                    },
+                    update => update,
+                    exit => exit.transition(t).style("opacity", 0).remove()
+                );
+
+            // 트리별 최대 깊이(Max Depth) 미리 계산
+            const treeMaxDepths = {};
+            nodes.forEach(n => {
+                const root = n.rootId || n.id;
+                treeMaxDepths[root] = Math.max(treeMaxDepths[root] || 0, n.depth || 0);
+            });
+
+            nodeGroups.each(function (d) {
+                const g = d3.select(this);
+                const label = d.label || d.id;
+                let colorClass = null;
+                let cleanLabel = label;
+                if (label.startsWith("[red]")) {
+                    colorClass = "red-node";
+                    cleanLabel = label.substring(5).trim();
+                } else if (label.startsWith("[blue]")) {
+                    colorClass = "blue-node";
+                    cleanLabel = label.substring(6).trim();
+                } else if (label.startsWith("[green]")) {
+                    colorClass = "green-node";
+                    cleanLabel = label.substring(7).trim();
+                } else if (label.startsWith("[black]")) {
+                    colorClass = "black-node";
+                    cleanLabel = label.substring(7).trim();
+                }
+                const lines = cleanLabel.split(/\\n|\\ㅜ/);
+                const depth = d.depth || 0;
+
+                const root = d.rootId || d.id;
+                const maxDepthOfTree = treeMaxDepths[root] || 0;
+
+                let dynamicFontWeight;
+                if (!varyFontWeight) {
+                    dynamicFontWeight = parseInt(d3.select("#range-font-weight").property("value")) || 600;
+                } else {
+                    // 트리의 최대 깊이에 따른 동적 폰트 굵기 계산 (900 -> 100)
+                    const effTreeMaxDepth = Math.min(maxDepthOfTree, 9);
+                    const effDepth = Math.min(depth, 9);
+
+                    if (effTreeMaxDepth === 0) {
+                        dynamicFontWeight = 900;
+                    } else {
+                        dynamicFontWeight = 900 - Math.round((effDepth / effTreeMaxDepth) * 8) * 100;
+                    }
+
+                    // 트리의 최대 깊이가 2단계(maxDepth 1)일때에 한해서 2레벨(depth 1) 노드제목의 폰트 두께를 400으로
+                    if (maxDepthOfTree === 1 && depth === 1) {
+                        dynamicFontWeight = 400;
+                    }
+
+                    // 깊이가 9를 초과하는 경우 무조건 100으로 유지
+                    if (depth > 9) {
+                        dynamicFontWeight = 100;
+                    }
+                }
+
+                // 10단계 하위 레벨에 걸친 사이즈 배열 (굵기는 동적 적용)
+                const nodeSizeScale = parseFloat(d3.select("#range-node-size").property("value")) || 1.0;
+                const depthRatio = parseFloat(d3.select("#range-depth-ratio").property("value")) || 0.92;
+                // Base sizes at depth-0, scaled by nodeSizeScale
+                const fontBase = Math.round(18 * nodeSizeScale);
+                const heightBase = Math.round(46 * nodeSizeScale);
+                const badgeWBase = Math.round(36 * nodeSizeScale);
+                const badgeSizeBase = Math.round(20 * nodeSizeScale);
+                // Per-depth arrays: each level shrinks by depthRatio relative to its parent
+                const fontSizes = Array.from({ length: 10 }, (_, i) => Math.max(8, Math.round(fontBase * Math.pow(depthRatio, i))));
+                const heights = Array.from({ length: 10 }, (_, i) => Math.max(16, Math.round(heightBase * Math.pow(depthRatio, i))));
+                const badgeWs = Array.from({ length: 10 }, (_, i) => Math.max(14, Math.round(badgeWBase * Math.pow(depthRatio, i))));
+                const badgeSizes = Array.from({ length: 10 }, (_, i) => Math.max(8, Math.round(badgeSizeBase * Math.pow(depthRatio, i))));
+
+                const levelIdx = Math.min(depth, 9);
+                const baseHeight = heights[levelIdx];
+                const badgeWidth = showNumbers ? badgeWs[levelIdx] : 0;
+                const baseFontSize = fontSizes[levelIdx];
+                const badgeFontSize = badgeSizes[levelIdx];
+                const baseFontWeight = dynamicFontWeight;
+                const lineHeight = baseFontSize + 4;
+
+                // 한글 대응을 위해 실제 텍스트 너비 측정
+                const activeFontFamily = getGraphFontFamily();
+                const labelWidth = Math.max(...lines.map(l => getTextWidth(l, `${baseFontWeight} ${baseFontSize}px ${activeFontFamily}`))) + (collapseMargins ? 6 : 16);
+                const totalWidth = badgeWidth + labelWidth;
+                const height = Math.max(collapseMargins ? 0 : baseHeight, lines.length * lineHeight + (collapseMargins ? 3 : 10));
+
+                // 물리 엔진용 충돌 반경 계산
+                d.collideRadius = Math.min(180, (totalWidth / 2) + 5);
+
+                // 크기 저장 (화살표 및 영역 계산용)
+                d.totalWidth = totalWidth;
+                d.totalHeight = height;
+
+                // Triangle indicator at the top-right corner edge of the node
+                // Right-angle triangle with the right angle at the corner (totalWidth/2, -height/2)
+                const triSize = 5;
+                const tx = totalWidth / 2;
+                const ty = -height / 2;
+                g.select(".unpinned-indicator")
+                    .attr("points", `${tx},${ty} ${tx - triSize},${ty} ${tx},${ty + triSize}`);
+
+                const nodeColor = isColorless ? "var(--neutral-node)" : getHierarchyColor(depth);
+
+                g.classed("red-node", colorClass === "red-node")
+                 .classed("blue-node", colorClass === "blue-node")
+                 .classed("green-node", colorClass === "green-node")
+                 .classed("black-node", colorClass === "black-node");
+
+                g.select(".main-rect")
+                    .attr("width", totalWidth)
+                    .attr("height", height)
+                    .attr("x", -totalWidth / 2)
+                    .attr("y", -height / 2)
+                    .style("fill", nodeColor);
+
+                g.select(".badge-rect")
+                    .attr("width", badgeWidth)
+                    .attr("height", height)
+                    .attr("x", -totalWidth / 2)
+                    .attr("y", -height / 2)
+                    .style("display", showNumbers ? null : "none");
+
+                g.select(".node-label")
+                    .style("font-family", activeFontFamily)
+                    .style("font-size", `${baseFontSize}px`)
+                    .style("font-weight", baseFontWeight)
+                    .attr("x", (-totalWidth / 2) + badgeWidth + labelWidth / 2)
+                    .selectAll("tspan")
+                    .data(lines)
+                    .join("tspan")
+                    .attr("x", (-totalWidth / 2) + badgeWidth + labelWidth / 2)
+                    .attr("dy", (l, i) => i === 0 ? `${-(lines.length - 1) * 0.6}em` : "1.2em")
+                    .text(d => d);
+
+                const badge = g.select(".node-badge-text");
+                badge.style("font-family", activeFontFamily)
+                    .style("font-size", `${badgeFontSize}px`)
+                    .style("font-weight", baseFontWeight)
+                    .style("display", showNumbers ? null : "none");
+                badge.attr("x", (-totalWidth / 2) + badgeWidth / 2);
+                badge.select(".main-level").text((d.depth || 0) + 1);
+                badge.select(".sub-index").text(d.siblingIndex || "");
+            });
+
+            simulation.nodes(nodes);
+            simulation.force("link").links(links);
+            simulation.force("collision").radius(d => d.collideRadius || 30);
+            simulation.alpha(isMajorChange ? 0.3 : 0.05).restart();
+
+            function ticked(zoomEvent) {
+                const k = d3.zoomTransform(svg.node()).k;
+                const zoomComp = parseFloat(d3.select("#range-zoom-compensation").property("value")) || 0.0;
+                const nodeScale = k < 1 ? Math.pow(1 / k, zoomComp) : 1;
+
+                linkSelection.each(function (d) {
+                    const source = d.source;
+                    const target = d.target;
+
+                    const dx = target.x - source.x;
+                    const dy = target.y - source.y;
+
+                    // 사각형 경계 계산 (노드 스케일 반영)
+                    const w = ((target.totalWidth || 60) / 2 + 2) * nodeScale;
+                    const h = ((target.totalHeight || 26) / 2 + 2) * nodeScale;
+
+                    let intersectionX = target.x;
+                    let intersectionY = target.y;
+
+                    if (dx !== 0 || dy !== 0) {
+                        const slope = dy / dx;
+                        const rectSlope = h / w;
+
+                        if (Math.abs(slope) <= rectSlope) {
+                            // 좌우 변과 교차
+                            const sign = dx > 0 ? -1 : 1;
+                            intersectionX = target.x + sign * w;
+                            intersectionY = target.y + sign * w * slope;
+                        } else {
+                            // 상하 변과 교차
+                            const sign = dy > 0 ? -1 : 1;
+                            intersectionY = target.y + sign * h;
+                            intersectionX = target.x + sign * h / slope;
+                        }
+
+                        // 화살표가 표시되는 경우, 선이 화살표 밖으로 튀어나오지 않도록 끝점을 뒤로 당김
+                        const showArrows = d3.select("#arrow-control .segment-btn.active").attr("data-value") === "true";
+                        if (showArrows) {
+                            const arrowScale = parseFloat(d3.select("#range-arrow-size").property("value")) || 3.0;
+                            const srcDepth = source.depth || 0;
+                            const thickness = [10.0, 6.0, 4.0, 3.0];
+                            const strokeWidth = varyLinkThickness ? thickness[Math.min(srcDepth, thickness.length - 1)] : customLinkWidth;
+
+                            // 화살표의 실제 길이 (markerUnits="strokeWidth" 이므로 arrowScale * strokeWidth)
+                            const pullBackDist = arrowScale * strokeWidth;
+
+                            const lineLength = Math.sqrt(dx * dx + dy * dy) || 1;
+                            const ux = dx / lineLength;
+                            const uy = dy / lineLength;
+
+                            intersectionX -= ux * pullBackDist;
+                            intersectionY -= uy * pullBackDist;
+                        }
+                    }
+
+                    d3.select(this)
+                        .attr("x1", source.x)
+                        .attr("y1", source.y)
+                        .attr("x2", intersectionX)
+                        .attr("y2", intersectionY);
+
+                    // 그라디언트 좌표 업데이트 (링크 이동 시 실시간 반영)
+                    d3.select(`#${d.gradId}`)
+                        .attr("x1", source.x)
+                        .attr("y1", source.y)
+                        .attr("x2", intersectionX)
+                        .attr("y2", intersectionY);
+                });
+
+                nodeGroups.attr("transform", d => `translate(${d.x},${d.y}) scale(${nodeScale})`);
+
+                if (showHulls) {
+                    hulls.attr("d", d => {
+                        const groupNodes = nodes.filter(n => n.rootId === d);
+                        if (groupNodes.length === 0) return null;
+
+                        const points = [];
+                        groupNodes.forEach(n => {
+                            const w = ((n.totalWidth || 60) / 2 + 5) * nodeScale;
+                            const h = ((n.totalHeight || 26) / 2 + 5) * nodeScale;
+                            points.push([n.x - w, n.y - h], [n.x + w, n.y - h], [n.x + w, n.y + h], [n.x - w, n.y + h]);
+                        });
+
+                        const hull = d3.polygonHull(points);
+                        if (!hull) return null;
+                        return d3.line().curve(d3.curveBasisClosed)(hull);
+                    });
+                }
+
+                if (!zoomEvent && d3.select("#fit-control .segment-btn.active").attr("data-value") === "true") autoFitToScreen(0);
+            }
+
+            currentTicked = ticked;
+            simulation.on("tick", ticked);
+
+            updateSelectionVisuals();
+            updatePinnedStates();
+        }
+
+        // 6. 파서
+        let lastLines = [];
+        function parseOutline(text) {
+            const lines = text.split('\n').map((l, idx) => ({ raw: l, trimmed: l.trim(), indent: l.search(/\S/), lineIdx: idx })).filter(l => l.trimmed !== "");
+            const merge = d3.select("#merge-control .segment-btn.active").attr("data-value") === "true";
+            const persist = d3.select("#persist-control .segment-btn.active").attr("data-value") === "true";
+            const savedMap = new Map(JSON.parse(localStorage.getItem("graph-node-positions") || "[]").map(p => [p.id, p]));
+            const newNodesMap = new Map(), newLinks = [], stack = [], childCounters = new Map();
+            const currentLinesData = lines.map(line => {
+                const name = line.trimmed.replace(/^[-\*\s]+/, '');
+                while (stack.length > 0 && stack[stack.length - 1].indent >= line.indent) stack.pop();
+                const nodeId = merge ? name : (stack.length > 0 ? stack.map(s => s.name).join('>') + '>' + name : name);
+                const count = (childCounters.get(stack.length > 0 ? stack[stack.length - 1].id : "root") || 0) + 1; childCounters.set(stack.length > 0 ? stack[stack.length - 1].id : "root", count);
+                stack.push({ name, indent: line.indent, id: nodeId, depth: stack.length });
+                if (stack.length > 1) newLinks.push({ source: stack[stack.length - 2].id, target: nodeId });
+                return { name, id: nodeId, lineIdx: line.lineIdx, depth: stack.length - 1, siblingIndex: count, rootId: stack[0].id };
+            });
+            const newIds = new Set(currentLinesData.map(l => l.id));
+            currentLinesData.forEach(lineData => {
+                if (newNodesMap.has(lineData.id)) return;
+                let ex = nodes.find(n => n.id === lineData.id);
+                if (!ex) { const old = lastLines.find(ol => ol.lineIdx === lineData.lineIdx); if (old && !newIds.has(old.id)) { ex = nodes.find(n => n.id === old.id); if (ex) { ex.id = lineData.id; ex.label = lineData.name; } } }
+                if (!ex && persist && savedMap.has(lineData.id)) ex = { ...savedMap.get(lineData.id), label: lineData.name, depth: lineData.depth, siblingIndex: lineData.siblingIndex, rootId: lineData.rootId };
+                if (ex) { ex.label = lineData.name; ex.depth = lineData.depth; ex.siblingIndex = lineData.siblingIndex; ex.rootId = lineData.rootId; newNodesMap.set(lineData.id, ex); }
+                else {
+                    const parent = newNodesMap.get(newLinks.find(l => l.target === lineData.id)?.source);
+                    const newNode = { id: lineData.id, label: lineData.name, depth: lineData.depth, siblingIndex: lineData.siblingIndex, rootId: lineData.rootId };
+                    const r = document.querySelector(".graph-view").getBoundingClientRect();
+                    newNode.x = parent ? parent.x + (Math.random() - 0.5) * 10 : r.width / 2 + (Math.random() - 0.5) * 50;
+                    newNode.y = parent ? parent.y + (Math.random() - 0.5) * 10 : r.height / 2 + (Math.random() - 0.5) * 50;
+                    newNodesMap.set(lineData.id, newNode);
+                }
+            });
+            const isStructuralChange = (nodes.length !== newNodesMap.size) || (links.length !== newLinks.length);
+            nodes = Array.from(newNodesMap.values()); links = newLinks; lastLines = currentLinesData;
+            // Clean up any selected nodes that no longer exist in the new graph
+            const currentIds = new Set(nodes.map(n => n.id));
+            selectedNodeIds.forEach(id => {
+                if (!currentIds.has(id)) {
+                    selectedNodeIds.delete(id);
+                }
+            });
+            updateGraph(isStructuralChange);
+            // Apply focus classes after DOM is fully updated so new nodes/links get .focused correctly
+            const newRootIds = new Set(nodes.map(n => n.rootId).filter(Boolean));
+            if (focusedRootId !== null && !newRootIds.has(focusedRootId)) {
+                focusedRootId = null;
+            }
+            updateFocus();
+        }
+
+        // 7. 인터랙션
+        const tooltip = d3.select("#tooltip");
+        function showTooltip(e, d) {
+            const rawLabel = d.label || d.id;
+            let cleanLabel = rawLabel;
+            if (rawLabel.startsWith("[red]")) cleanLabel = rawLabel.substring(5).trim();
+            else if (rawLabel.startsWith("[blue]")) cleanLabel = rawLabel.substring(6).trim();
+            else if (rawLabel.startsWith("[green]")) cleanLabel = rawLabel.substring(7).trim();
+            else if (rawLabel.startsWith("[black]")) cleanLabel = rawLabel.substring(7).trim();
+            tooltip.style("opacity", 1).html(`<strong>${cleanLabel}</strong><br><span style="color:#888;font-size:10px;">Level: ${d.depth + 1}, Order: ${d.siblingIndex}</span>`);
+            moveTooltip(e);
+        }
+        function moveTooltip(e) { tooltip.style("left", (e.pageX + 10) + "px").style("top", (e.pageY - 15) + "px"); }
+        function hideTooltip() { tooltip.style("opacity", 0); }
+        function dragstarted(e, d) {
+            const multiSelectEnabled = d3.select("#multiselect-control .segment-btn.active").attr("data-value") === "true";
+            if (!e.active) simulation.alphaTarget(0.05).restart();
+
+            dragInitialStates.clear();
+
+            if (multiSelectEnabled) {
+                // Save selection snapshot for double-click unpinning
+                if (e.sourceEvent && e.sourceEvent.detail === 1) {
+                    selectedNodesToUnpin = new Set(selectedNodeIds);
+                }
+
+                // Store initial layout positions
+                nodes.forEach(n => {
+                    dragInitialStates.set(n.id, {
+                        fx: n.fx,
+                        fy: n.fy,
+                        x: n.x,
+                        y: n.y
+                    });
+                });
+
+                // Temporarily pin clicked and selected nodes to prepare for drag
+                d.fx = d.x;
+                d.fy = d.y;
+                nodes.forEach(n => {
+                    if (selectedNodeIds.has(n.id)) {
+                        n.fx = n.x;
+                        n.fy = n.y;
+                    }
+                });
+            } else {
+                d.fx = d.x; d.fy = d.y;
+            }
+            updatePinnedStates();
+        }
+        function dragged(e, d) {
+            const multiSelectEnabled = d3.select("#multiselect-control .segment-btn.active").attr("data-value") === "true";
+            if (multiSelectEnabled) {
+                // If dragging a node that is not in the selection, update selection first
+                if (!selectedNodeIds.has(d.id)) {
+                    if (!e.sourceEvent.shiftKey) {
+                        selectedNodeIds.clear();
+                    }
+                    selectedNodeIds.add(d.id);
+                    updateSelectionVisuals();
+
+                    // Pin any newly selected nodes
+                    nodes.forEach(n => {
+                        if (selectedNodeIds.has(n.id) && n.fx === null) {
+                            n.fx = n.x;
+                            n.fy = n.y;
+                        }
+                    });
+                }
+
+                // Translate all selected nodes by the delta
+                nodes.forEach(n => {
+                    if (selectedNodeIds.has(n.id)) {
+                        n.fx += e.dx;
+                        n.fy += e.dy;
+                    }
+                });
+            } else {
+                d.fx = e.x; d.fy = e.y;
+            }
+            updatePinnedStates();
+        }
+        function dragended(e, d) {
+            if (!e.active) simulation.alphaTarget(0);
+
+            const multiSelectEnabled = d3.select("#multiselect-control .segment-btn.active").attr("data-value") === "true";
+            if (multiSelectEnabled) {
+                // Clean up drag pins for nodes that didn't end up in the selection
+                nodes.forEach(n => {
+                    const initial = dragInitialStates.get(n.id);
+                    if (initial) {
+                        const isSelected = selectedNodeIds.has(n.id);
+                        if (!isSelected) {
+                            n.fx = initial.fx;
+                            n.fy = initial.fy;
+                        }
+                    }
+                });
+            }
+            dragInitialStates.clear();
+            updatePinnedStates();
+            autoSave();
+        }
+
+        // 8. 기타
+        function updateBwHullColorVisibility() {
+            const colorMode = d3.select("#color-mode-control .segment-btn.active").attr("data-mode");
+            d3.select("#bw-hull-color-row").style("display", colorMode === "bw" ? "flex" : "none");
+        }
+        function updateLinkWidthVisibility() {
+            const varyLinkThickness = d3.select("#link-thickness-control .segment-btn.active").attr("data-value") === "true";
+            d3.select("#link-width-row").style("display", varyLinkThickness ? "none" : "flex");
+        }
+        function updateFontWeightRowVisibility() {
+            const varyFontWeight = d3.select("#font-weight-control .segment-btn.active").attr("data-value") === "true";
+            d3.select("#font-weight-row").style("display", varyFontWeight ? "none" : "flex");
+        }
+        function updateArrowSizeUI() {
+            const varyLinkThickness = d3.select("#link-thickness-control .segment-btn.active").attr("data-value") === "true";
+            const key = varyLinkThickness ? "graph-arrow-size-on" : "graph-arrow-size-off";
+            const savedSize = localStorage.getItem(key) || localStorage.getItem("graph-arrow-size") || "3";
+            d3.select("#range-arrow-size").property("value", savedSize);
+            d3.select("#val-arrow-size").text(Number(savedSize).toFixed(1));
+        }
+        const editor = document.getElementById("editor"), status = document.getElementById("save-status");
+        function autoSave() {
+            localStorage.setItem("graph-outline", editor.value);
+            const p = d3.select("#persist-control .segment-btn.active").attr("data-value") === "true";
+            if (p) localStorage.setItem("graph-node-positions", JSON.stringify(nodes.map(n => ({ id: n.id, x: n.x, y: n.y, fx: n.fx, fy: n.fy }))));
+            else localStorage.removeItem("graph-node-positions");
+            localStorage.setItem("graph-persist-pos-toggle", p);
+            localStorage.setItem("graph-light-mode", document.body.classList.contains("light-mode"));
+            localStorage.setItem("graph-multiselect-mode", d3.select("#multiselect-control .segment-btn.active").attr("data-value") === "true");
+            localStorage.setItem("graph-live-fit", d3.select("#fit-control .segment-btn.active").attr("data-value") === "true");
+            localStorage.setItem("graph-merge-names", d3.select("#merge-control .segment-btn.active").attr("data-value") === "true");
+            localStorage.setItem("graph-color-mode", d3.select("#color-mode-control .segment-btn.active").attr("data-mode"));
+            localStorage.setItem("graph-arrows", d3.select("#arrow-control .segment-btn.active").attr("data-value") === "true");
+            localStorage.setItem("graph-hulls", d3.select("#hull-control .segment-btn.active").attr("data-value") === "true");
+            localStorage.setItem("graph-collapse-margins", d3.select("#collapse-margin-control .segment-btn.active").attr("data-value") === "true");
+            localStorage.setItem("graph-vary-font-weight", d3.select("#font-weight-control .segment-btn.active").attr("data-value") === "true");
+            localStorage.setItem("graph-font-weight", d3.select("#range-font-weight").property("value"));
+            localStorage.setItem("graph-vary-link-thickness", d3.select("#link-thickness-control .segment-btn.active").attr("data-value") === "true");
+            localStorage.setItem("graph-font-family", d3.select("#font-family-control .segment-btn.active").attr("data-value") || "sans-serif");
+            localStorage.setItem("graph-border-style", d3.select("#border-style-control .segment-btn.active").attr("data-value") || "rounded");
+            localStorage.setItem("graph-show-numbers", d3.select("#node-number-control .segment-btn.active").attr("data-value") === "true");
+            localStorage.setItem("graph-labels", d3.select("#label-control .segment-btn.active").attr("data-value") === "true");
+            localStorage.setItem("graph-links", d3.select("#link-control .segment-btn.active").attr("data-value") === "true");
+            localStorage.setItem("graph-unpinned-indicator", d3.select("#unpinned-indicator-control .segment-btn.active").attr("data-value") === "true");
+            const varyLinkThickness = d3.select("#link-thickness-control .segment-btn.active").attr("data-value") === "true";
+            const arrowSizeKey = varyLinkThickness ? "graph-arrow-size-on" : "graph-arrow-size-off";
+            localStorage.setItem(arrowSizeKey, d3.select("#range-arrow-size").property("value"));
+            localStorage.setItem("graph-bw-hull-color", d3.select("#bw-hull-color-control .segment-btn.active").attr("data-value") || "bw");
+            localStorage.setItem("graph-node-border-width", d3.select("#range-node-border-width").property("value"));
+            localStorage.setItem("graph-link-width", d3.select("#range-link-width").property("value"));
+            localStorage.setItem("graph-node-size", d3.select("#range-node-size").property("value"));
+            localStorage.setItem("graph-depth-ratio", d3.select("#range-depth-ratio").property("value"));
+            localStorage.setItem("graph-zoom-compensation", d3.select("#range-zoom-compensation").property("value"));
+            localStorage.setItem("graph-settings-minimized", document.getElementById("panel-controls").classList.contains("minimized"));
+            const activeTab = document.querySelector("#settings-tab-control .tab-btn.active")?.getAttribute("data-tab") || "editor";
+            localStorage.setItem("graph-settings-active-tab", activeTab);
+            localStorage.setItem("graph-editor-wrap", d3.select("#wrap-control .segment-btn.active").attr("data-value") === "true");
+
+            // 물리 효과 저장
+            localStorage.setItem("graph-phys-charge", d3.select("#range-charge").property("value"));
+            localStorage.setItem("graph-phys-distance", d3.select("#range-distance").property("value"));
+            localStorage.setItem("graph-phys-gravity", d3.select("#range-gravity").property("value"));
+            localStorage.setItem("graph-phys-collide", d3.select("#range-collide").property("value"));
+
+            status.textContent = "Saved"; setTimeout(() => status.textContent = "", 2000);
+        }
+        let isComposing = false;
+        editor.addEventListener("compositionstart", () => { isComposing = true; });
+        editor.addEventListener("compositionend", () => {
+            isComposing = false;
+            parseOutline(editor.value);
+            autoSave();
+        });
+        editor.addEventListener("keydown", (e) => {
+            if (e.isComposing || e.keyCode === 229) return;
+            if (e.key === "Enter") {
+                e.preventDefault(); const s = editor.selectionStart, v = editor.value, i = v.substring(v.lastIndexOf("\n", s - 1) + 1, s).match(/^\s*/)[0];
+                editor.value = v.substring(0, s) + "\n" + i + v.substring(editor.selectionEnd); editor.selectionStart = editor.selectionEnd = s + 1 + i.length;
+                editor.dispatchEvent(new Event("input"));
+            } else if (e.key === "Tab") {
+                e.preventDefault();
+                const val = editor.value;
+                const selStart = editor.selectionStart;
+                const selEnd   = editor.selectionEnd;
+                const indentUnit = "  ";
+                const indentLen  = indentUnit.length;
+                const lineStartAt = (pos) => val.lastIndexOf("\n", pos - 1) + 1;
+                const lineEndAt = (pos) => {
+                    const nl = val.indexOf("\n", pos);
+                    return nl === -1 ? val.length : nl;
+                };
+                const linesSpanned = (from, to) => val.substring(from, to).split("\n").length;
+
+                if (!e.shiftKey) {
+                    // ── Tab: indent ──────────────────────────────────────────
+                    if (selStart === selEnd) {
+                        const lineStart = lineStartAt(selStart);
+                        editor.value = val.substring(0, lineStart) + indentUnit + val.substring(lineStart);
+                        editor.selectionStart = editor.selectionEnd = selStart + indentLen;
+                    } else {
+                        const blockStart = lineStartAt(selStart);
+                        const blockEnd   = lineEndAt(selEnd);
+                        const block      = val.substring(blockStart, blockEnd);
+                        const indented   = block.split("\n").map(l => indentUnit + l).join("\n");
+                        editor.value = val.substring(0, blockStart) + indented + val.substring(blockEnd);
+                        editor.selectionStart = selStart + linesSpanned(blockStart, selStart) * indentLen;
+                        editor.selectionEnd   = selEnd   + linesSpanned(blockStart, selEnd)   * indentLen;
+                    }
+                } else {
+                    // ── Shift+Tab: outdent ────────────────────────────────────
+                    const blockStart = lineStartAt(selStart);
+                    const blockEnd   = lineEndAt(selEnd);
+                    const block      = val.substring(blockStart, blockEnd);
+                    const lines      = block.split("\n");
+                    const removedPerLine = lines.map(line => {
+                        const m = line.match(/^ {1,2}/);
+                        return m ? m[0].length : 0;
+                    });
+                    const outdented = lines.map((line, idx) =>
+                        removedPerLine[idx] ? line.substring(removedPerLine[idx]) : line
+                    ).join("\n");
+                    editor.value = val.substring(0, blockStart) + outdented + val.substring(blockEnd);
+                    const adjustPos = (pos) => {
+                        let lineStart = blockStart;
+                        let offset = 0;
+                        for (let i = 0; i < lines.length; i++) {
+                            const lineEnd = lineStart + lines[i].length;
+                            const removed = removedPerLine[i];
+                            if (pos <= lineStart) return Math.max(blockStart, pos - offset);
+                            if (pos <= lineStart + removed) return Math.max(blockStart, lineStart - offset);
+                            if (pos <= lineEnd) return Math.max(blockStart, pos - offset - removed);
+                            offset += removed;
+                            lineStart = lineEnd + 1;
+                        }
+                        return Math.max(blockStart, pos - offset);
+                    };
+                    editor.selectionStart = adjustPos(selStart);
+                    editor.selectionEnd   = adjustPos(selEnd);
+                }
+                editor.dispatchEvent(new Event("input"));
+            }
+        });
+        editor.addEventListener("input", (e) => {
+            status.textContent = "Saving...";
+            parseOutline(e.target.value);
+            autoSave();
+        });
+        document.getElementById("btn-minimize-controls").addEventListener("click", () => {
+            document.getElementById("panel-controls").classList.add("minimized");
+            document.getElementById("btn-open-controls").classList.add("visible");
+            if (d3.select("#fit-control .segment-btn.active").attr("data-value") === "true") {
+                autoFitToScreen(300);
+            }
+            autoSave();
+        });
+        document.getElementById("btn-open-controls").addEventListener("click", () => {
+            document.getElementById("panel-controls").classList.remove("minimized");
+            document.getElementById("btn-open-controls").classList.remove("visible");
+            if (d3.select("#fit-control .segment-btn.active").attr("data-value") === "true") {
+                autoFitToScreen(300);
+            }
+            autoSave();
+        });
+        d3.selectAll(".segment-control").each(function () {
+            const control = d3.select(this);
+            const id = control.attr("id");
+            control.selectAll(".segment-btn").on("click", function () {
+                control.selectAll(".segment-btn").classed("active", false);
+                const btn = d3.select(this);
+                btn.classed("active", true);
+
+                const val = btn.attr("data-value");
+
+                if (id === "theme-control") {
+                    document.body.classList.toggle("light-mode", val === "light");
+                    updateGraph(false);
+                } else if (id === "wrap-control") {
+                    const isWrap = val === "true";
+                    document.getElementById("editor").style.whiteSpace = isWrap ? "pre-wrap" : "pre";
+                } else if (id === "label-control") {
+                    nodeLayer.selectAll(".node-label").style("visibility", val === "true" ? "visible" : "hidden");
+                } else if (id === "link-control") {
+                    linkLayer.style("visibility", val === "true" ? "visible" : "hidden");
+                } else if (id === "fit-control") {
+                    if (val === "true") autoFitToScreen();
+                } else if (id === "merge-control") {
+                    parseOutline(editor.value);
+                } else if (id === "multiselect-control") {
+                    if (val === "false") {
+                        selectedNodeIds.clear();
+                        updateSelectionVisuals();
+                    }
+                } else if (id === "unpinned-indicator-control" || id === "arrow-control" || id === "color-mode-control" || id === "hull-control" || id === "collapse-margin-control" || id === "font-weight-control" || id === "font-family-control" || id === "node-number-control" || id === "border-style-control" || id === "bw-hull-color-control" || id === "link-thickness-control") {
+                    if (id === "color-mode-control") updateBwHullColorVisibility();
+                    if (id === "link-thickness-control") updateArrowSizeUI();
+                    if (id === "font-weight-control") updateFontWeightRowVisibility();
+                    updateGraph(false);
+                }
+
+                autoSave();
+            });
+        });
+        d3.selectAll("input[type=range]").on("change", autoSave);
+        d3.select("#range-arrow-size").on("input", function () {
+            const v = +this.value;
+            d3.select("#val-arrow-size").text(v.toFixed(1));
+            const varyLinkThickness = d3.select("#link-thickness-control .segment-btn.active").attr("data-value") === "true";
+            const key = varyLinkThickness ? "graph-arrow-size-on" : "graph-arrow-size-off";
+            localStorage.setItem(key, v);
+            updateGraph(false);
+        });
+        d3.select("#range-zoom-compensation").on("input", function () {
+            const v = +this.value;
+            d3.select("#val-zoom-compensation").text(v.toFixed(1));
+            updateGraph(false);
+        });
+        d3.select("#range-font-weight").on("input", function () {
+            const v = +this.value;
+            d3.select("#val-font-weight").text(v);
+            updateGraph(false);
+        });
+        d3.select("#range-node-border-width").on("input", function () {
+            const v = +this.value;
+            d3.select("#val-node-border-width").text(v.toFixed(1) + "px");
+            document.documentElement.style.setProperty("--node-border-width", v + "px");
+        });
+        d3.select("#range-node-size").on("input", function () {
+            const v = +this.value;
+            d3.select("#val-node-size").text(v.toFixed(2).replace(/\.?0+$/, '') + "×");
+            updateGraph(false);
+        });
+        d3.select("#range-depth-ratio").on("input", function () {
+            const v = +this.value;
+            d3.select("#val-depth-ratio").text(v.toFixed(2));
+            updateGraph(false);
+        });
+        d3.select("#range-link-width").on("input", function () {
+            const v = +this.value;
+            d3.select("#val-link-width").text(v.toFixed(1) + "px");
+            updateGraph(false);
+        });
+        d3.select("#range-charge").on("input", function () { const v = +this.value; d3.select("#val-charge").text(v); simulation.force("charge").strength(v); simulation.alpha(0.3).restart(); });
+        d3.select("#range-distance").on("input", function () { const v = +this.value; d3.select("#val-distance").text(v); simulation.force("link").distance(v); simulation.alpha(0.3).restart(); });
+        d3.select("#range-gravity").on("input", function () { const v = +this.value; d3.select("#val-gravity").text(v.toFixed(2)); simulation.force("x").strength(v); simulation.force("y").strength(v); simulation.alpha(0.3).restart(); });
+        d3.select("#range-collide").on("input", function () { const v = +this.value; d3.select("#val-collide").text(v); simulation.force("collision").radius(d => (d.collideRadius || 30) * (v / 30)); simulation.alpha(0.3).restart(); });
+
+        document.getElementById("btn-reset-physics").addEventListener("click", () => {
+            const defaults = { charge: -300, distance: 100, gravity: 0.1, collide: 30 };
+            const sets = [{ id: "charge", val: defaults.charge }, { id: "distance", val: defaults.distance }, { id: "gravity", val: defaults.gravity }, { id: "collide", val: defaults.collide }];
+            sets.forEach(s => d3.select(`#range-${s.id}`).property("value", s.val).dispatch("input"));
+            autoSave();
+        });
+        document.getElementById("btn-new").addEventListener("click", () => { if (confirm("새 파일을 만드시겠습니까?")) { editor.value = ""; parseOutline(""); autoSave(); } });
+        document.getElementById("btn-demo").addEventListener("click", () => { editor.value = DEMO_TEXT; parseOutline(DEMO_TEXT); autoSave(); });
+        document.getElementById("btn-export").addEventListener("click", () => {
+            let filename = prompt("내보낼 파일 이름을 입력하세요:", "graph.md");
+            if (filename === null) return;
+            filename = filename.trim();
+            if (filename === "") {
+                filename = "graph.md";
+            } else if (!/\.[a-zA-Z0-9]+$/.test(filename)) {
+                filename += ".md";
+            }
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(new Blob([editor.value], { type: "text/markdown" }));
+            a.download = filename;
+            a.click();
+        });
+        document.getElementById("btn-import").addEventListener("click", () => document.getElementById("file-input").click());
+        document.getElementById("file-input").addEventListener("change", (e) => { const f = e.target.files[0]; if (f) { const r = new FileReader(); r.onload = (ev) => { editor.value = ev.target.result; parseOutline(editor.value); autoSave(); }; r.readAsText(f); } });
+        let graphViewRect = document.querySelector(".graph-view").getBoundingClientRect();
+        window.addEventListener('resize', () => {
+            const oldWidth = graphViewRect.width, oldHeight = graphViewRect.height, newRect = document.querySelector(".graph-view").getBoundingClientRect(), newWidth = newRect.width, newHeight = newRect.height;
+            nodes.forEach(n => { if (n.fx !== null && n.fx !== undefined) { n.fx = newWidth / 2 + (n.fx - oldWidth / 2); n.fy = newHeight / 2 + (n.fy - oldHeight / 2); } if (n.x !== undefined) { n.x = newWidth / 2 + (n.x - oldWidth / 2); n.y = newHeight / 2 + (n.y - oldHeight / 2); } });
+            graphViewRect = newRect; simulation.force("center", d3.forceCenter(newWidth / 2, newHeight / 2));
+            simulation.force("x", d3.forceX(newWidth / 2).strength(+d3.select("#range-gravity").property("value")));
+            simulation.force("y", d3.forceY(newHeight / 2).strength(+d3.select("#range-gravity").property("value")));
+            simulation.alpha(0.3).restart();
+        });
+        window.addEventListener("load", () => {
+            const savedEditorWidth = localStorage.getItem("graph-editor-width");
+            if (savedEditorWidth) {
+                document.getElementById("outline-editor").style.width = savedEditorWidth;
+                graphViewRect = document.querySelector(".graph-view").getBoundingClientRect();
+            }
+
+            const isLight = localStorage.getItem("graph-light-mode") === "true";
+            document.body.classList.toggle("light-mode", isLight);
+
+            const panelMinimized = localStorage.getItem("graph-settings-minimized") !== "false";
+            document.getElementById("panel-controls").classList.toggle("minimized", panelMinimized);
+            document.getElementById("btn-open-controls").classList.toggle("visible", panelMinimized);
+
+            const setSegment = (id, val) => {
+                const control = d3.select(`#${id}`);
+                control.selectAll(".segment-btn").classed("active", false);
+                control.select(`.segment-btn[data-value='${val}']`).classed("active", true);
+            };
+
+            setSegment("theme-control", isLight ? "light" : "dark");
+            setSegment("fit-control", localStorage.getItem("graph-live-fit") === "true" ? "true" : "false");
+
+            const multiselectMode = localStorage.getItem("graph-multiselect-mode") || "false";
+            setSegment("multiselect-control", multiselectMode === "true" ? "true" : "false");
+
+            let colorMode = localStorage.getItem("graph-color-mode") || "colorful";
+            if (colorMode === "colorless") colorMode = "gray";
+            d3.select("#color-mode-control").selectAll(".segment-btn").classed("active", false);
+            d3.select(`#color-mode-control .segment-btn[data-mode='${colorMode}']`).classed("active", true);
+
+            setSegment("arrow-control", localStorage.getItem("graph-arrows") === "true" ? "true" : "false");
+            setSegment("hull-control", localStorage.getItem("graph-hulls") === "true" ? "true" : "false");
+            setSegment("collapse-margin-control", localStorage.getItem("graph-collapse-margins") === "true" ? "true" : "false");
+            setSegment("font-weight-control", (localStorage.getItem("graph-vary-font-weight") || "true") === "true" ? "true" : "false");
+            setSegment("link-thickness-control", (localStorage.getItem("graph-vary-link-thickness") || "true") === "true" ? "true" : "false");
+            const savedFont = localStorage.getItem("graph-font-family") || (localStorage.getItem("graph-serif-font") === "true" ? "serif" : "sans-serif");
+            setSegment("font-family-control", savedFont);
+            const savedBorderStyle = localStorage.getItem("graph-border-style") || "rounded";
+            setSegment("border-style-control", savedBorderStyle);
+            setSegment("node-number-control", (localStorage.getItem("graph-show-numbers") || "true") === "true" ? "true" : "false");
+            setSegment("label-control", (localStorage.getItem("graph-labels") || "true") === "true" ? "true" : "false");
+            setSegment("link-control", (localStorage.getItem("graph-links") || "true") === "true" ? "true" : "false");
+            setSegment("unpinned-indicator-control", (localStorage.getItem("graph-unpinned-indicator") || "true") === "true" ? "true" : "false");
+
+            const savedBwHullColor = localStorage.getItem("graph-bw-hull-color") || "bw";
+            setSegment("bw-hull-color-control", savedBwHullColor);
+            updateBwHullColorVisibility();
+
+            const savedLinkWidth = localStorage.getItem("graph-link-width") || "3";
+            d3.select("#range-link-width").property("value", savedLinkWidth);
+            d3.select("#val-link-width").text(Number(savedLinkWidth).toFixed(1) + "px");
+            updateLinkWidthVisibility();
+
+            const savedFontWeight = localStorage.getItem("graph-font-weight") || "600";
+            d3.select("#range-font-weight").property("value", savedFontWeight);
+            d3.select("#val-font-weight").text(savedFontWeight);
+            updateFontWeightRowVisibility();
+
+            const mergeNames = localStorage.getItem("graph-merge-names") || "true";
+            setSegment("merge-control", mergeNames === "true" ? "true" : "false");
+
+            const p = localStorage.getItem("graph-persist-pos-toggle") || "true";
+            setSegment("persist-control", p === "true" ? "true" : "false");
+
+            const savedWrap = localStorage.getItem("graph-editor-wrap") === "true";
+            setSegment("wrap-control", savedWrap ? "true" : "false");
+            document.getElementById("editor").style.whiteSpace = savedWrap ? "pre-wrap" : "pre";
+
+            // 물리 효과 복원
+            const phys = [
+                { id: "charge", key: "graph-phys-charge", def: -300 },
+                { id: "distance", key: "graph-phys-distance", def: 100 },
+                { id: "gravity", key: "graph-phys-gravity", def: 0.1 },
+                { id: "collide", key: "graph-phys-collide", def: 30 }
+            ];
+            phys.forEach(p => {
+                const val = localStorage.getItem(p.key) || p.def;
+                d3.select(`#range-${p.id}`).property("value", val).dispatch("input");
+            });
+
+            let savedNodeBorderWidth = localStorage.getItem("graph-node-border-width") || "1.5";
+            if (!["0.5", "1", "1.0", "1.5", "2", "2.0"].includes(savedNodeBorderWidth)) {
+                savedNodeBorderWidth = "1.5";
+            }
+            d3.select("#range-node-border-width").property("value", savedNodeBorderWidth);
+            d3.select("#val-node-border-width").text(Number(savedNodeBorderWidth).toFixed(1) + "px");
+            document.documentElement.style.setProperty("--node-border-width", savedNodeBorderWidth + "px");
+
+            const savedNodeSize = localStorage.getItem("graph-node-size") || "1";
+            d3.select("#range-node-size").property("value", savedNodeSize);
+            d3.select("#val-node-size").text(Number(savedNodeSize).toFixed(2).replace(/\.?0+$/, '') + "×");
+
+            const savedDepthRatio = localStorage.getItem("graph-depth-ratio") || "0.92";
+            d3.select("#range-depth-ratio").property("value", savedDepthRatio);
+            d3.select("#val-depth-ratio").text(Number(savedDepthRatio).toFixed(2));
+
+            const savedZoomComp = localStorage.getItem("graph-zoom-compensation") || "0.6";
+            d3.select("#range-zoom-compensation").property("value", savedZoomComp);
+            d3.select("#val-zoom-compensation").text(Number(savedZoomComp).toFixed(1));
+
+            updateArrowSizeUI();
+
+            // Tab switching interaction
+            const tabBtns = document.querySelectorAll("#settings-tab-control .tab-btn");
+            const tabSlider = document.querySelector("#settings-tab-control .tab-slider-bg");
+            const tabContents = document.querySelectorAll(".tab-content");
+
+            function setSettingsTab(tabName, duration = 300) {
+                tabBtns.forEach((btn, index) => {
+                    const isActive = btn.getAttribute("data-tab") === tabName;
+                    btn.classList.toggle("active", isActive);
+                    if (isActive) {
+                        if (duration === 0) {
+                            tabSlider.style.transition = "none";
+                            tabSlider.style.transform = `translateX(${index * 100}%)`;
+                            // Force reflow
+                            tabSlider.offsetHeight;
+                            tabSlider.style.transition = "";
+                        } else {
+                            tabSlider.style.transform = `translateX(${index * 100}%)`;
+                        }
+                    }
+                });
+
+                tabContents.forEach(content => {
+                    const isActive = content.id === `tab-content-${tabName}`;
+                    content.classList.toggle("active", isActive);
+                });
+            }
+
+            tabBtns.forEach(btn => {
+                btn.addEventListener("click", () => {
+                    const tab = btn.getAttribute("data-tab");
+                    setSettingsTab(tab);
+                    autoSave();
+                });
+            });
+
+            // Restore saved settings tab
+            const savedTab = localStorage.getItem("graph-settings-active-tab") || "graph";
+            setSettingsTab(savedTab, 0);
+
+            // Editor resize drag handling
+            const resizer = document.getElementById("editor-resize-handle");
+            const editorPanel = document.getElementById("outline-editor");
+            let isResizing = false;
+
+            resizer.addEventListener("mousedown", (e) => {
+                isResizing = true;
+                document.body.style.cursor = "col-resize";
+                resizer.classList.add("active");
+                e.preventDefault();
+            });
+
+            document.addEventListener("mousemove", (e) => {
+                if (!isResizing) return;
+                let newWidth = e.clientX;
+                if (newWidth < 200) newWidth = 200;
+                if (newWidth > 800) newWidth = 800;
+                editorPanel.style.width = `${newWidth}px`;
+
+                triggerGraphResize();
+            });
+
+            document.addEventListener("mouseup", () => {
+                if (isResizing) {
+                    isResizing = false;
+                    document.body.style.cursor = "";
+                    resizer.classList.remove("active");
+                    localStorage.setItem("graph-editor-width", editorPanel.style.width);
+                }
+            });
+
+            function triggerGraphResize() {
+                const oldWidth = graphViewRect.width;
+                const oldHeight = graphViewRect.height;
+                const newRect = document.querySelector(".graph-view").getBoundingClientRect();
+                const newWidth = newRect.width;
+                const newHeight = newRect.height;
+
+                nodes.forEach(n => {
+                    if (n.fx !== null && n.fx !== undefined) {
+                        n.fx = newWidth / 2 + (n.fx - oldWidth / 2);
+                        n.fy = newHeight / 2 + (n.fy - oldHeight / 2);
+                    }
+                    if (n.x !== undefined) {
+                        n.x = newWidth / 2 + (n.x - oldWidth / 2);
+                        n.y = newHeight / 2 + (n.y - oldHeight / 2);
+                    }
+                });
+
+                graphViewRect = newRect;
+                simulation.force("center", d3.forceCenter(newWidth / 2, newHeight / 2));
+                simulation.force("x", d3.forceX(newWidth / 2).strength(+d3.select("#range-gravity").property("value")));
+                simulation.force("y", d3.forceY(newHeight / 2).strength(+d3.select("#range-gravity").property("value")));
+                simulation.alpha(0.05).restart();
+
+                if (d3.select("#fit-control .segment-btn.active").attr("data-value") === "true") {
+                    autoFitToScreen(0);
+                }
+            }
+
+            // Apply visibility from initial state
+            nodeLayer.selectAll(".node-label").style("visibility", d3.select("#label-control .segment-btn.active").attr("data-value") === "true" ? "visible" : "hidden");
+            linkLayer.style("visibility", d3.select("#link-control .segment-btn.active").attr("data-value") === "true" ? "visible" : "hidden");
+
+            editor.value = localStorage.getItem("graph-outline") || DEMO_TEXT;
+            parseOutline(editor.value);
+            if (d3.select("#fit-control .segment-btn.active").attr("data-value") === "true") setTimeout(() => autoFitToScreen(), 1000);
+        });
+    </script>
+</body>
+
+</html>
